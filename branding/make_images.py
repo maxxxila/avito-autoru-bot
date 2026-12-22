@@ -1,92 +1,219 @@
-"""Рисует аватарку (640x640) и картинку описания (640x360) бота. Запуск: python branding/make_images.py"""
+"""Рисует оформление бота: две аватарки (640x640) и картинку описания (640x360).
+Запуск: python branding/make_images.py  (нужен pillow)"""
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 OUT = Path(__file__).resolve().parent
-S = 2  # рисуем в 2 раза крупнее и уменьшаем, чтобы края были гладкими
-FONT_BOLD = "/usr/share/fonts/opentype/inter/Inter-Bold.otf"
-FONT_MED = "/usr/share/fonts/opentype/inter/Inter-Medium.otf"
-TOP, BOTTOM = (11, 44, 99), (18, 132, 160)
-GREEN = (46, 204, 113)
-WHITE = (255, 255, 255)
+SS = 4  # суперсэмплинг для гладких краёв
+FONTS = Path("/usr/share/fonts/opentype/inter")
+BLACK_F = str(FONTS / "Inter-Black.otf")
+BOLD_F = str(FONTS / "Inter-Bold.otf")
+MED_F = str(FONTS / "Inter-Medium.otf")
+
+GREEN = (0, 230, 118)
+CYAN = (0, 210, 255)
+VIOLET = (124, 77, 255)
 
 
-def gradient(w, h):
-    img = Image.new("RGB", (w, h))
+def bezier(p0, p1, p2, p3, n=24):
+    pts = []
+    for i in range(n + 1):
+        t = i / n
+        a, b, c, d = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3
+        pts.append((a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]))
+    return pts
+
+
+FACING_RIGHT = True  # машина едет вправо, «линии скорости» слева
+
+
+def car_shape(x, y, w):
+    """Силуэт современного седана сбоку: точки контура и центры колёс. (x, y) левый верх, w ширина."""
+    def P(px, py):
+        if FACING_RIGHT:
+            px = 1 - px
+        return (x + px * w, y + py * w)
+    pts = []
+    pts += bezier(P(0.02, 0.30), P(0.00, 0.24), P(0.02, 0.20), P(0.08, 0.19))     # нос
+    pts += bezier(P(0.08, 0.19), P(0.18, 0.17), P(0.26, 0.16), P(0.32, 0.15))     # капот
+    pts += bezier(P(0.32, 0.15), P(0.38, 0.10), P(0.44, 0.06), P(0.52, 0.055))    # лобовое
+    pts += bezier(P(0.52, 0.055), P(0.62, 0.05), P(0.70, 0.06), P(0.76, 0.11))    # крыша
+    pts += bezier(P(0.76, 0.11), P(0.82, 0.15), P(0.88, 0.16), P(0.95, 0.17))     # заднее стекло, багажник
+    pts += bezier(P(0.95, 0.17), P(0.99, 0.18), P(1.00, 0.24), P(0.98, 0.30))     # корма
+    pts += [P(0.98, 0.30), P(0.02, 0.30)]
+    window = []
+    window += bezier(P(0.36, 0.15), P(0.41, 0.105), P(0.46, 0.08), P(0.53, 0.078))
+    window += bezier(P(0.53, 0.078), P(0.62, 0.075), P(0.69, 0.085), P(0.73, 0.15))
+    wheels = [(P(0.215, 0.30), 0.085 * w), (P(0.785, 0.30), 0.085 * w)]
+    return pts, window, wheels
+
+
+def draw_car(img, x, y, w, body=(255, 255, 255), glass=(20, 24, 40), glow=None):
+    pts, window, wheels = car_shape(x, y, w)
+    W, H = img.size
+    if glow:
+        g = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(g).polygon(pts, fill=255)
+        g = g.filter(ImageFilter.GaussianBlur(w * 0.06))
+        color = Image.new("RGB", (W, H), glow)
+        img.paste(color, (0, 0), g.point(lambda v: int(v * 0.8)))
     d = ImageDraw.Draw(img)
-    for y in range(h):
-        t = y / (h - 1)
-        d.line([(0, y), (w, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(TOP, BOTTOM)))
+    d.polygon(pts, fill=body)
+    # нижняя тень кузова
+    d.polygon([(x + 0.04 * w, y + 0.255 * w), (x + 0.96 * w, y + 0.255 * w),
+               (x + 0.98 * w, y + 0.30 * w), (x + 0.02 * w, y + 0.30 * w)], fill=tuple(int(c * 0.85) for c in body))
+    d.polygon(window, fill=glass)
+    def X(px):
+        return x + (1 - px if FACING_RIGHT else px) * w
+    # стойка между окнами
+    d.line([(X(0.555), y + 0.075 * w), (X(0.555), y + 0.15 * w)], fill=body, width=int(w * 0.018))
+    # фара и фонарь
+    fx = sorted([X(0.025), X(0.075)])
+    d.ellipse([fx[0], y + 0.205 * w, fx[1], y + 0.225 * w], fill=(255, 241, 170))
+    rx = sorted([X(0.94), X(0.975)])
+    d.rounded_rectangle([rx[0], y + 0.19 * w, rx[1], y + 0.21 * w], radius=w * 0.008, fill=(255, 82, 82))
+    for (cx, cy), r in wheels:
+        d.ellipse([cx - r * 1.12, cy - r * 1.12, cx + r * 1.12, cy + r * 1.12], fill=glass)  # арка
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(18, 20, 30))
+        d.ellipse([cx - r * 0.58, cy - r * 0.58, cx + r * 0.58, cy + r * 0.58], fill=(205, 214, 230))
+        d.ellipse([cx - r * 0.18, cy - r * 0.18, cx + r * 0.18, cy + r * 0.18], fill=(90, 100, 120))
+
+
+def radial_bg(W, H, base, spots):
+    img = Image.new("RGB", (W, H), base)
+    for (cx, cy, r, color, strength) in spots:
+        m = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(m).ellipse([cx - r, cy - r, cx + r, cy + r], fill=int(255 * strength))
+        m = m.filter(ImageFilter.GaussianBlur(r * 0.6))
+        img.paste(Image.new("RGB", (W, H), color), (0, 0), m)
     return img
 
 
-def car(d, cx, cy, w, color=WHITE):
-    """Простой силуэт легковушки, ширина w, центр (cx, cy)."""
-    h = w * 0.22
-    x0, x1 = cx - w / 2, cx + w / 2
-    body_top = cy - h / 2
-    d.rounded_rectangle([x0, body_top, x1, body_top + h], radius=h * 0.45, fill=color)
-    # кабина
-    d.polygon([(x0 + w * 0.22, body_top + 2), (x0 + w * 0.34, cy - h * 1.35),
-               (x0 + w * 0.66, cy - h * 1.35), (x0 + w * 0.80, body_top + 2)], fill=color)
-    # окна
-    win = TOP
-    d.polygon([(x0 + w * 0.29, body_top), (x0 + w * 0.37, cy - h * 1.12),
-               (x0 + w * 0.49, cy - h * 1.12), (x0 + w * 0.49, body_top)], fill=win)
-    d.polygon([(x0 + w * 0.52, body_top), (x0 + w * 0.52, cy - h * 1.12),
-               (x0 + w * 0.64, cy - h * 1.12), (x0 + w * 0.73, body_top)], fill=win)
-    # колёса
-    r = h * 0.55
-    for wx in (x0 + w * 0.24, x0 + w * 0.76):
-        d.ellipse([wx - r, body_top + h - r, wx + r, body_top + h + r], fill=(20, 30, 50))
-        d.ellipse([wx - r * 0.45, body_top + h - r * 0.45, wx + r * 0.45, body_top + h + r * 0.45], fill=(200, 210, 225))
+def linear_bg(W, H, c1, c2, diagonal=True):
+    img = Image.new("RGB", (W, H))
+    px = img.load()
+    for yy in range(H):
+        for xx in range(0, W, 1):
+            t = ((xx / W) * 0.5 + (yy / H) * 0.5) if diagonal else yy / H
+            px[xx, yy] = tuple(int(a + (b - a) * t) for a, b in zip(c1, c2))
+    return img
 
 
-def badge(d, cx, cy, r, font_size):
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=GREEN, outline=WHITE, width=int(r * 0.09))
-    # стрелка вниз и знак процента
-    f = ImageFont.truetype(FONT_BOLD, font_size)
-    d.text((cx, cy - r * 0.05), "−%", font=f, fill=WHITE, anchor="mm")
+def tag(img, cx, cy, h, text, fill=GREEN, color=(10, 20, 15), angle=-8):
+    """Ценник со скидкой, слегка наклонённый."""
+    font = ImageFont.truetype(BLACK_F, int(h * 0.62))
+    tmp_d = ImageDraw.Draw(img)
+    tw = tmp_d.textlength(text, font=font)
+    w = tw + h * 0.9
+    layer = Image.new("RGBA", (int(w + h), int(h * 2)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    ox, oy = h * 0.5, h * 0.5
+    d.rounded_rectangle([ox, oy, ox + w, oy + h], radius=h * 0.28, fill=fill + (255,))
+    d.ellipse([ox + h * 0.24, oy + h * 0.42, ox + h * 0.40, oy + h * 0.58], fill=color + (255,))
+    d.text((ox + h * 0.62 + tw / 2, oy + h / 2), text, font=font, fill=color + (255,), anchor="mm")
+    layer = layer.rotate(-angle, resample=Image.BICUBIC, expand=True)
+    shadow = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+    shadow.putalpha(layer.getchannel("A").filter(ImageFilter.GaussianBlur(h * 0.15)).point(lambda v: int(v * 0.5)))
+    base = img.convert("RGBA")
+    pos = (int(cx - layer.width / 2), int(cy - layer.height / 2))
+    base.alpha_composite(shadow, (pos[0] + int(h * 0.08), pos[1] + int(h * 0.12)))
+    base.alpha_composite(layer, pos)
+    return base.convert("RGB")
 
 
-def avatar():
-    W = 640 * S
-    img = gradient(W, W)
+def speed_lines(img, x0, y0, length, n, gap, color, width):
     d = ImageDraw.Draw(img)
-    car(d, W * 0.47, W * 0.56, W * 0.62)
-    badge(d, W * 0.70, W * 0.33, W * 0.13, int(W * 0.10))
-    img.resize((640, 640), Image.LANCZOS).save(OUT / "avatar_640.png")
+    for i in range(n):
+        l = length * (1 - i * 0.22)
+        yy = y0 + i * gap
+        d.rounded_rectangle([x0 - l, yy, x0, yy + width], radius=width / 2, fill=color)
+
+
+def save(img, name, size):
+    img.resize(size, Image.LANCZOS).save(OUT / name, optimize=True)
+
+
+def avatar_dark():
+    W = 640 * SS
+    img = radial_bg(W, W, (9, 10, 22), [
+        (W * 0.30, W * 0.30, W * 0.45, VIOLET, 0.55),
+        (W * 0.75, W * 0.75, W * 0.45, CYAN, 0.45),
+    ])
+    speed_lines(img, W * 0.17, W * 0.45, W * 0.10, 3, W * 0.045, (255, 255, 255), W * 0.014)
+    draw_car(img, W * 0.17, W * 0.38, W * 0.68, glow=CYAN)
+    img = tag(img, W * 0.40, W * 0.27, W * 0.13, "−20%", angle=-8)
+    save(img, "avatar_dark.png", (640, 640))
+
+
+def avatar_bright():
+    W = 640 * SS
+    img = linear_bg(W // 4, W // 4, (255, 94, 58), (255, 42, 122)).resize((W, W), Image.BICUBIC)
+    img = radial_bg_overlay(img, W)
+    speed_lines(img, W * 0.15, W * 0.50, W * 0.09, 3, W * 0.045, (255, 255, 255), W * 0.014)
+    draw_car(img, W * 0.15, W * 0.43, W * 0.70, body=(255, 255, 255), glass=(70, 12, 45))
+    # белый круг со стрелкой вниз: «цена ниже»
+    d = ImageDraw.Draw(img)
+    cx, cy, r = W * 0.64, W * 0.27, W * 0.13
+    sh = Image.new("L", (W, W), 0)
+    ImageDraw.Draw(sh).ellipse([cx - r, cy - r + W * 0.015, cx + r, cy + r + W * 0.015], fill=110)
+    img.paste(Image.new("RGB", (W, W), (120, 10, 50)), (0, 0), sh.filter(ImageFilter.GaussianBlur(W * 0.02)))
+    d = ImageDraw.Draw(img)
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255))
+    pink = (255, 52, 100)
+    aw = r * 0.34
+    d.rounded_rectangle([cx - aw / 2, cy - r * 0.58, cx + aw / 2, cy + r * 0.12], radius=aw * 0.3, fill=pink)
+    d.polygon([(cx - r * 0.5, cy + r * 0.0), (cx + r * 0.5, cy + r * 0.0), (cx, cy + r * 0.62)], fill=pink)
+    save(img, "avatar_bright.png", (640, 640))
+
+
+def radial_bg_overlay(img, W):
+    m = Image.new("L", (W, W), 0)
+    ImageDraw.Draw(m).ellipse([W * 0.1, W * 0.1, W * 0.9, W * 0.9], fill=90)
+    m = m.filter(ImageFilter.GaussianBlur(W * 0.15))
+    img.paste(Image.new("RGB", (W, W), (255, 200, 120)), (0, 0), m)
+    return img
 
 
 def header():
-    W, H = 640 * S, 360 * S
-    img = gradient(W, H)
+    W, H = 640 * SS, 360 * SS
+    img = radial_bg(W, H, (9, 10, 22), [
+        (W * 0.80, H * 0.30, H * 0.65, VIOLET, 0.55),
+        (W * 0.95, H * 0.95, H * 0.55, CYAN, 0.45),
+        (W * 0.05, H * 0.05, H * 0.40, (40, 60, 160), 0.35),
+    ])
+    # тонкая сетка
     d = ImageDraw.Draw(img)
-    car(d, W * 0.19, H * 0.56, W * 0.28)
-    badge(d, W * 0.29, H * 0.33, H * 0.10, int(H * 0.08))
-    title = ImageFont.truetype(FONT_BOLD, int(H * 0.115))
-    sub = ImageFont.truetype(FONT_MED, int(H * 0.052))
-    pill = ImageFont.truetype(FONT_MED, int(H * 0.048))
-    x = W * 0.38
-    d.text((x, H * 0.20), "Машины", font=title, fill=WHITE)
-    d.text((x, H * 0.33), "ниже рынка", font=title, fill=WHITE)
-    d.text((x, H * 0.50), "Подборка с Авито для перепродажи", font=sub, fill=(220, 236, 245))
-    y = H * 0.64
-    for row in (["Год и пробег", "Битые отмечены"], ["Кнопка «В бота»"]):
-        px = x
-        for label in row:
-            tw = d.textlength(label, font=pill)
-            pad = H * 0.03
-            d.rounded_rectangle([px, y, px + tw + pad * 2, y + H * 0.085], radius=H * 0.04,
-                                fill=None, outline=(220, 236, 245), width=S * 2)
-            d.text((px + pad, y + H * 0.0425), label, font=pill, fill=WHITE, anchor="lm")
-            px += tw + pad * 2 + H * 0.025
-        y += H * 0.11
-    img.resize((640, 360), Image.LANCZOS).save(OUT / "header_640x360.png")
+    for gx in range(0, W, int(H * 0.09)):
+        d.line([(gx, 0), (gx, H)], fill=(255, 255, 255, 0) if False else (22, 24, 40), width=SS)
+    for gy in range(0, H, int(H * 0.09)):
+        d.line([(0, gy), (W, gy)], fill=(22, 24, 40), width=SS)
+    speed_lines(img, W * 0.62, H * 0.58, W * 0.07, 3, H * 0.05, (255, 255, 255), H * 0.016)
+    draw_car(img, W * 0.62, H * 0.48, W * 0.35, glow=CYAN)
+    img = tag(img, W * 0.80, H * 0.36, H * 0.14, "−20%")
+    d = ImageDraw.Draw(img)
+    x = W * 0.06
+    big = ImageFont.truetype(BLACK_F, int(H * 0.135))
+    d.text((x, H * 0.15), "ТАЧКИ", font=big, fill=(255, 255, 255))
+    d.text((x, H * 0.30), "НИЖЕ РЫНКА", font=big, fill=GREEN)
+    sub = ImageFont.truetype(MED_F, int(H * 0.052))
+    d.text((x, H * 0.52), "Выгодные машины с Авито", font=sub, fill=(200, 205, 230))
+    d.text((x, H * 0.59), "для перепродажи", font=sub, fill=(200, 205, 230))
+    chip = ImageFont.truetype(BOLD_F, int(H * 0.045))
+    y = H * 0.74
+    px = x
+    for label in ("Сравнение с рынком", "Битые отмечены"):
+        tw = d.textlength(label, font=chip)
+        pad = H * 0.03
+        d.rounded_rectangle([px, y, px + tw + pad * 2, y + H * 0.085], radius=H * 0.0425,
+                            fill=(30, 33, 58), outline=(70, 76, 120), width=SS * 2)
+        d.text((px + pad, y + H * 0.0425), label, font=chip, fill=(235, 238, 255), anchor="lm")
+        px += tw + pad * 2 + H * 0.025
+    save(img, "header_640x360.png", (640, 360))
 
 
 if __name__ == "__main__":
-    avatar()
+    avatar_dark()
+    avatar_bright()
     header()
     print("готово:", OUT)
