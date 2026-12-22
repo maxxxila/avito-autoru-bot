@@ -1,0 +1,5 @@
+aiogram>=3.13,<4
+httpx>=0.27
+selectolax>=1.0
+python-dotenv>=1.0
+aiohttp>=3.9
