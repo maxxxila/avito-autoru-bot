@@ -197,8 +197,8 @@ def header():
     d.text((x, H * 0.15), "ТАЧКИ", font=big, fill=(255, 255, 255))
     d.text((x, H * 0.30), "НИЖЕ РЫНКА", font=big, fill=GREEN)
     sub = ImageFont.truetype(MED_F, int(H * 0.052))
-    d.text((x, H * 0.52), "Выгодные машины с Авито", font=sub, fill=(200, 205, 230))
-    d.text((x, H * 0.59), "для перепродажи", font=sub, fill=(200, 205, 230))
+    d.text((x, H * 0.52), "Лучшие предложения", font=sub, fill=(200, 205, 230))
+    d.text((x, H * 0.59), "с Авито в одной подборке", font=sub, fill=(200, 205, 230))
     chip = ImageFont.truetype(BOLD_F, int(H * 0.045))
     y = H * 0.74
     px = x
