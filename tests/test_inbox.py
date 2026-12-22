@@ -97,3 +97,10 @@ def test_item_page_updates_search():
     # повторная отправка выдачи не затирает проверенное
     r2 = inbox.ingest(url, PAGE1)
     assert r2.session.listings["40000100"].checked
+
+
+def test_ingest_drops_damaged_when_asked():
+    inbox.reset()
+    url = inbox.search_links(parse_query("hyundai solaris челябинск без битых"))["avito"]
+    r = inbox.ingest(url, PAGE1)
+    assert r.found_on_page == 6 and all(not i.damaged for i in r.kept) and len(r.kept) == 5

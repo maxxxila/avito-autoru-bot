@@ -24,3 +24,17 @@ def test_skip_and_bad_city():
 def test_one_line_query_skips_dialog():
     q, _ = dialog.start("солярис 2017-2020 до 900к пробег до 120 тыс москва без битых")
     assert dialog.missing_fields(q, set()) == []
+
+
+def test_damaged_answers():
+    from carscan.inbox import query_from_url, search_links
+    for answer, expected in (("НЕТ", False), ("нет", False), ("без битых", False), ("не надо", False),
+                             ("да", True), ("Показывать", True), ("-", True)):
+        q, _ = dialog.start("солярис")
+        assert dialog.apply_answer(q, "damaged", answer) is None, answer
+        assert q.include_damaged is expected, answer
+    q, _ = dialog.start("солярис")
+    dialog.apply_answer(q, "damaged", "нет")
+    assert "без битых" in q.describe()
+    assert query_from_url(search_links(q)["avito"])[1].include_damaged is False
+    assert dialog.apply_answer(q, "damaged", "абв")

@@ -1,6 +1,7 @@
 """Короткий диалог настройки поиска: бот спрашивает только то, чего не было в первом сообщении."""
 from __future__ import annotations
 
+import re
 from dataclasses import asdict
 
 from .models import Query
@@ -15,7 +16,7 @@ QUESTIONS: dict[str, str] = {
     "price": "Бюджет? (до 900к, от 700 тыс до 1.2 млн)",
     "mileage": "Пробег до? (120 тыс)",
     "region": "Город? (москва, спб, челябинск)",
-    "damaged": "Битые показывать?",
+    "damaged": "Битые показывать? (да / нет)",
 }
 ORDER = ["year", "price", "mileage", "region", "damaged"]
 
@@ -50,7 +51,19 @@ def from_dict(d: dict) -> Query:
 
 def apply_answer(q: Query, field: str, text: str) -> str | None:
     """Применить ответ на вопрос. Вернёт текст ошибки или None, если всё понятно."""
-    t = text.strip().lower()
+    t = text.strip().lower().replace("ё", "е")
+    if field == "damaged":
+        # «нет» здесь значит «не показывать», а не «пропустить вопрос»
+        if t in ("-", "—", "любые", "все", "всё", "не важно", "неважно", "пропустить"):
+            q.include_damaged = True
+            return None
+        if re.search(r"\b(нет|без|не надо|не показ|убери|скрой|только целые|no)\b|^н$", t):
+            q.include_damaged = False
+            return None
+        if re.search(r"\b(да|показ|покажи|можно|ок|ага|yes)\w*|^д$", t):
+            q.include_damaged = True
+            return None
+        return "Не понял. Битые показывать? (да / нет)"
     if t in SKIP_WORDS:
         return None
     probe = None
@@ -81,8 +94,6 @@ def apply_answer(q: Query, field: str, text: str) -> str | None:
             if probe.region == "rossiya" and probe.unknown:
                 return "Не знаю такой город. Напиши иначе (екб, спб) или «-» для всей России"
             q.region = probe.region
-        elif field == "damaged":
-            q.include_damaged = not any(w in t for w in ("без", "нет", "не "))
     except QueryError:
         return "Не понял. " + QUESTIONS[field]
     return None

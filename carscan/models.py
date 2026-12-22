@@ -28,6 +28,8 @@ class Query:
         if self.mileage_to:
             parts.append(f"пробег до {self.mileage_to:,} км".replace(",", " "))
         parts.append(REGION_NAMES.get(self.region, self.region))
+        if not self.include_damaged:
+            parts.append("без битых")
         return ", ".join(parts)
 
 
