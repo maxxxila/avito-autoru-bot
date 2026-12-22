@@ -1,14 +1,24 @@
 {
   "manifest_version": 3,
-  "name": "Carscan: выдача в Telegram-бота",
+  "name": "Тачки ниже рынка: выдача в Telegram-бота",
+  "short_name": "Тачки ниже рынка",
   "version": "1.0.0",
-  "description": "По кнопке отправляет объявления с открытой тобой страницы Авито или Авто.ру в твоего бота на этом ПК.",
-  "permissions": ["storage"],
+  "description": "Кнопка «В бота» на выдаче машин Авито и Авто.ру: отправляет открытую страницу в твоего Telegram-бота для подборки.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "host_permissions": ["http://127.0.0.1:8765/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
-      "matches": ["https://www.avito.ru/*", "https://m.avito.ru/*", "https://auto.ru/*"],
+      "matches": [
+        "https://www.avito.ru/*avtomobili*",
+        "https://m.avito.ru/*avtomobili*",
+        "https://auto.ru/*/cars/*"
+      ],
       "js": ["content.js"],
       "run_at": "document_idle"
     }

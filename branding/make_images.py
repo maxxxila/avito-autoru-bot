@@ -212,8 +212,78 @@ def header():
     save(img, "header_640x360.png", (640, 360))
 
 
+
+
+# ---------- Chrome Web Store ----------
+
+def ext_icon(size):
+    """Значок расширения: тёмный скруглённый квадрат с машиной и зелёной стрелкой вниз.
+    Для 128 px: рисунок 96x96 и по 16 px прозрачного поля, как требует магазин."""
+    W = size * SS
+    art = int(W * (96 / 128)) if size == 128 else W
+    pad = (W - art) // 2
+    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    bg = radial_bg(art, art, (12, 14, 30), [(art * 0.3, art * 0.25, art * 0.6, VIOLET, 0.6),
+                                            (art * 0.8, art * 0.85, art * 0.6, CYAN, 0.5)])
+    mask = Image.new("L", (art, art), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, art - 1, art - 1], radius=art * 0.22, fill=255)
+    draw_car(bg, art * 0.09, art * 0.40, art * 0.82)
+    d = ImageDraw.Draw(bg)
+    cx, top, aw = art * 0.73, art * 0.10, art * 0.10
+    d.rounded_rectangle([cx - aw / 2, top, cx + aw / 2, top + art * 0.17], radius=aw * 0.3, fill=GREEN)
+    d.polygon([(cx - aw * 1.4, top + art * 0.14), (cx + aw * 1.4, top + art * 0.14), (cx, top + art * 0.31)], fill=GREEN)
+    img.paste(bg, (pad, pad), mask)
+    img.resize((size, size), Image.LANCZOS).save(OUT.parent / "extension" / "icons" / f"icon{size}.png", optimize=True)
+
+
+def store_screenshot():
+    """Скриншот-схема 1280x800: как пользоваться."""
+    W, H = 1280 * 2, 800 * 2
+    img = radial_bg(W, H, (9, 10, 22), [(W * 0.85, H * 0.2, H * 0.6, VIOLET, 0.5), (W * 0.1, H * 0.95, H * 0.5, CYAN, 0.4)])
+    d = ImageDraw.Draw(img)
+    d.text((W * 0.06, H * 0.08), "Как это работает", font=ImageFont.truetype(BLACK_F, int(H * 0.085)), fill=(255, 255, 255))
+    steps = [
+        ("1", "Пропиши запрос боту", "«солярис 2017-2020 до 900к москва»"),
+        ("2", "Открой выдачу и нажми «В бота»", "Синяя кнопка внизу справа на странице"),
+        ("3", "Получи топ в Telegram", "Сверху машины дешевле похожих, битые отмечены"),
+    ]
+    num = ImageFont.truetype(BLACK_F, int(H * 0.07))
+    t1 = ImageFont.truetype(BOLD_F, int(H * 0.05))
+    t2 = ImageFont.truetype(MED_F, int(H * 0.036))
+    y = H * 0.27
+    for n, a, b in steps:
+        d.rounded_rectangle([W * 0.06, y, W * 0.94, y + H * 0.18], radius=H * 0.03, fill=(24, 27, 50), outline=(60, 66, 110), width=4)
+        d.ellipse([W * 0.085, y + H * 0.035, W * 0.085 + H * 0.11, y + H * 0.145], fill=GREEN)
+        d.text((W * 0.085 + H * 0.055, y + H * 0.09), n, font=num, fill=(10, 20, 15), anchor="mm")
+        d.text((W * 0.085 + H * 0.15, y + H * 0.045), a, font=t1, fill=(255, 255, 255))
+        d.text((W * 0.085 + H * 0.15, y + H * 0.11), b, font=t2, fill=(190, 196, 225))
+        y += H * 0.22
+    # кнопка как в расширении
+    bx, by = W * 0.72, H * 0.545
+    d.rounded_rectangle([bx, by, bx + W * 0.17, by + H * 0.075], radius=H * 0.0375, fill=(34, 158, 217))
+    d.text((bx + W * 0.085, by + H * 0.0375), "В бота (50)", font=ImageFont.truetype(BOLD_F, int(H * 0.033)), fill=(255, 255, 255), anchor="mm")
+    img.resize((1280, 800), Image.LANCZOS).save(OUT / "store_screenshot_1280x800.png", optimize=True)
+
+
+def promo_tile():
+    W, H = 440 * SS, 280 * SS
+    img = radial_bg(W, H, (9, 10, 22), [(W * 0.85, H * 0.2, H * 0.7, VIOLET, 0.55), (W * 0.9, H * 1.0, H * 0.6, CYAN, 0.45)])
+    draw_car(img, W * 0.52, H * 0.50, W * 0.44, glow=CYAN)
+    d = ImageDraw.Draw(img)
+    big = ImageFont.truetype(BLACK_F, int(H * 0.15))
+    d.text((W * 0.07, H * 0.22), "ТАЧКИ", font=big, fill=(255, 255, 255))
+    d.text((W * 0.07, H * 0.40), "НИЖЕ", font=big, fill=GREEN)
+    d.text((W * 0.07, H * 0.58), "РЫНКА", font=big, fill=GREEN)
+    img.resize((440, 280), Image.LANCZOS).save(OUT / "store_promo_440x280.png", optimize=True)
+
+
 if __name__ == "__main__":
     avatar_dark()
     avatar_bright()
     header()
+    (OUT.parent / "extension" / "icons").mkdir(exist_ok=True)
+    for size in (16, 32, 48, 128):
+        ext_icon(size)
+    store_screenshot()
+    promo_tile()
     print("готово:", OUT)
