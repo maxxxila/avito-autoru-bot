@@ -24,6 +24,15 @@ export class Store extends DurableObject {
     return true;
   }
 
+  // true, если это обновление Telegram уже обрабатывали (Telegram может прислать его повторно)
+  seenUpdate(updateId) {
+    if (!Number.isInteger(updateId)) return false;
+    const row = this.sql.exec("SELECT v FROM meta WHERE k = 'last_update'").toArray()[0];
+    if (row && Number(row.v) >= updateId) return true;
+    this.sql.exec("INSERT INTO meta (k, v) VALUES ('last_update', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", String(updateId));
+    return false;
+  }
+
   forgetSetup() {
     this.sql.exec("DELETE FROM meta WHERE k = 'setup_version'");
   }

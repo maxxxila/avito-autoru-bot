@@ -27,3 +27,21 @@ test("city answers", () => {
   assert.match(dialog.applyAnswer(q, "region", "урюпинск"), /город/i);
   assert.equal(dialog.applyAnswer(q, "region", "в челябинске"), null); assert.equal(q.region, "chelyabinsk");
 });
+
+test("под вопросом видно, что бот понял из ответа", async () => {
+  const { answerLabel, questionTitle, applyAnswer } = await import("../src/dialog.js");
+  const { parseQuery } = await import("../src/query.js");
+  const q = parseQuery("hyundai solaris");
+  assert.equal(answerLabel(q, "year"), "любой");
+  assert.equal(applyAnswer(q, "price", "550г"), null);
+  assert.equal(answerLabel(q, "price"), "до 550 000 ₽");
+  applyAnswer(q, "year", "2017-2020");
+  assert.equal(answerLabel(q, "year"), "2017–2020");
+  applyAnswer(q, "mileage", "120 тыс");
+  assert.equal(answerLabel(q, "mileage"), "до 120 000 км");
+  applyAnswer(q, "region", "челябинск");
+  assert.equal(answerLabel(q, "region"), "Челябинск");
+  applyAnswer(q, "damaged", "нет");
+  assert.equal(answerLabel(q, "damaged"), "без битых");
+  assert.equal(questionTitle("year"), "Год?");
+});

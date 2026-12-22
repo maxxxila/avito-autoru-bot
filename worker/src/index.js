@@ -46,6 +46,14 @@ function keyboard(field) {
   return { inline_keyboard: [[{ text: "Любой", callback_data: "skip" }, { text: "Искать сразу", callback_data: "go" }]] };
 }
 
+// Под вопросом пишем, что бот понял: «Год? → 2017–2020». Так ответы кнопками тоже видно.
+async function confirmAnswer(env, chatId, state, label) {
+  if (!state.msg) return;
+  await tg(env, "editMessageText", { chat_id: chatId, message_id: state.msg, parse_mode: "HTML",
+    text: `${dialog.questionTitle(state.field)} → <b>${esc(label ?? dialog.answerLabel(state.q, state.field))}</b>`,
+    reply_markup: { inline_keyboard: [] } });
+}
+
 async function askNext(env, st, userId, chatId, state) {
   const todo = dialog.missingFields(state.q, state.given || []);
   if (!todo.length) {
@@ -53,8 +61,10 @@ async function askNext(env, st, userId, chatId, state) {
     return finish(env, st, userId, chatId, state.q);
   }
   state.field = todo[0];
+  const sent = await send(env, chatId, dialog.QUESTIONS[state.field], { reply_markup: keyboard(state.field) });
+  state.msg = sent?.result?.message_id ?? null;
   await st.setDialog(userId, state);
-  return send(env, chatId, dialog.QUESTIONS[state.field], { reply_markup: keyboard(state.field) });
+  return sent;
 }
 
 async function finish(env, st, userId, chatId, q) {
@@ -96,7 +106,8 @@ async function onMessage(env, msg, origin) {
   const state = u?.dialog;
   if (state?.field && state.field !== "model" && state.q) {
     const err = dialog.applyAnswer(state.q, state.field, text);
-    if (err) return send(env, chatId, err, { reply_markup: keyboard(state.field) });
+    if (err) return send(env, chatId, err);
+    await confirmAnswer(env, chatId, state);
     state.given = [...(state.given || []), state.field];
     return askNext(env, st, user.id, chatId, state);
   }
@@ -112,13 +123,21 @@ async function onCallback(env, cb) {
   const user = cb.from; const chatId = cb.message?.chat?.id;
   await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
   if (!chatId || !allowed(env, user)) return;
-  await tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
   const st = store(env);
   const u = await st.getUser(user.id);
   const state = u?.dialog;
-  if (!state?.q) return;
-  if (cb.data === "go") { await st.setDialog(user.id, null); return finish(env, st, user.id, chatId, state.q); }
+  // кнопка от старого вопроса: просто убираем её
+  if (!state?.q || !state.field || (state.msg && state.msg !== cb.message.message_id)) {
+    return tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
+  }
+  state.msg = cb.message.message_id;
+  if (cb.data === "go") {
+    await confirmAnswer(env, chatId, state, "искать сразу");
+    await st.setDialog(user.id, null);
+    return finish(env, st, user.id, chatId, state.q);
+  }
   if (cb.data === "dmg:0" || cb.data === "dmg:1") state.q.include_damaged = cb.data === "dmg:1";
+  await confirmAnswer(env, chatId, state);
   state.given = [...(state.given || []), state.field];
   return askNext(env, st, user.id, chatId, state);
 }
@@ -197,6 +216,7 @@ export default {
         return new Response("forbidden", { status: 403 });
       }
       const update = await request.json().catch(() => ({}));
+      if (await store(env).seenUpdate(update.update_id)) return new Response("ok"); // повтор от Telegram
       const work = update.message ? onMessage(env, update.message, url.origin)
         : update.callback_query ? onCallback(env, update.callback_query) : null;
       if (work) ctx.waitUntil(work.catch((e) => console.error("update failed", e)));

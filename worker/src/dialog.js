@@ -1,5 +1,5 @@
 // Короткий диалог: бот спрашивает только то, чего не было в первом сообщении.
-import { parseQuery, QueryError, emptyQuery } from "./query.js";
+import { parseQuery, QueryError, emptyQuery, REGION_NAMES, rub } from "./query.js";
 
 export const QUESTIONS = {
   model: "Какая машина? (hyundai solaris)",
@@ -69,3 +69,26 @@ export function applyAnswer(q, field, text) {
 }
 
 export { emptyQuery };
+
+// Что бот понял из ответа: показываем под вопросом, чтобы ответ было видно в переписке.
+const km = (v) => `${v.toLocaleString("ru-RU").replace(/\u00a0/g, " ")} км`;
+export function answerLabel(q, field) {
+  if (field === "year") {
+    if (q.year_from == null && q.year_to == null) return "любой";
+    if (q.year_from && q.year_to) return q.year_from === q.year_to ? `${q.year_from}` : `${q.year_from}–${q.year_to}`;
+    return q.year_from ? `от ${q.year_from}` : `до ${q.year_to}`;
+  }
+  if (field === "price") {
+    if (q.price_from == null && q.price_to == null) return "любой";
+    if (q.price_from && q.price_to) return `${rub(q.price_from)} – ${rub(q.price_to)}`;
+    return q.price_from ? `от ${rub(q.price_from)}` : `до ${rub(q.price_to)}`;
+  }
+  if (field === "mileage") return q.mileage_to == null ? "любой" : `до ${km(q.mileage_to)}`;
+  if (field === "region") return REGION_NAMES[q.region] || q.region;
+  if (field === "damaged") return q.include_damaged ? "показывать" : "без битых";
+  return "";
+}
+
+export function questionTitle(field) {
+  return QUESTIONS[field].split(" (")[0];
+}
