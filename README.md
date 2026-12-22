@@ -86,3 +86,14 @@
 - `carscan/condition.py`: битая или крашеная по тексту
 - `carscan/scoring.py`: сравнение с рынком и склейка дублей
 - `carscan/search.py`: поиск по обоим сайтам и текст ответа
+
+## Оформление бота
+
+Описание (до «Старт»), короткое описание и меню команд бот ставит сам при запуске,
+тексты лежат в `carscan/texts.py`. Картинки ставятся в @BotFather вручную:
+
+- аватарка `branding/avatar_640.png`: `/setuserpic` → выбери бота → отправь картинку;
+- картинка в пустом чате `branding/header_640x360.png`: `/mybots` → бот → Edit Bot →
+  Edit Description Picture → отправь картинку.
+
+Перерисовать картинки: `.venv\Scripts\python -m pip install pillow` и `.venv\Scripts\python branding\make_images.py`.

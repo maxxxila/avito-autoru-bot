@@ -19,11 +19,11 @@ from aiogram.enums import ParseMode
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiohttp import web
 from dotenv import load_dotenv
 
-from carscan import dialog, updater
+from carscan import dialog, texts, updater
 from carscan.inbox import ingest, search_links
 from carscan.search import Result, format_item, format_result, run_search
 
@@ -55,13 +55,7 @@ def _parse_allowed(raw: str) -> tuple[set[int], set[str]]:
 
 ALLOWED_IDS, ALLOWED_NAMES = _parse_allowed(os.getenv("ALLOWED_USER_IDS", ""))
 
-HELP = (
-    "Напиши машину (<code>hyundai solaris</code>), дальше я спрошу год, бюджет, пробег и город.\n"
-    "Можно сразу всё одной строкой: <code>солярис 2017-2020 до 900к пробег до 120 тыс москва</code>\n\n"
-    "Потом открой ссылку на выдачу и жми синюю кнопку «В бота». "
-    "На странице объявления та же кнопка уточнит состояние и владельцев.\n"
-    "/new: новый поиск, /update: проверить обновления"
-)
+HELP = texts.WELCOME
 
 dp = Dispatcher()
 _busy = asyncio.Lock()
@@ -324,6 +318,16 @@ def make_app(bot: Bot) -> web.Application:
     return app
 
 
+async def _setup_profile(bot: Bot) -> None:
+    """Описание, короткое описание и меню команд ставим сами. Аватарку и картинку меняют в @BotFather."""
+    try:
+        await bot.set_my_description(texts.DESCRIPTION)
+        await bot.set_my_short_description(texts.SHORT_DESCRIPTION)
+        await bot.set_my_commands([BotCommand(command=c, description=d) for c, d in texts.COMMANDS])
+    except Exception as e:  # не критично, бот работает и без этого
+        log.warning("Не получилось обновить описание бота: %s", e)
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     if not TOKEN:
@@ -338,6 +342,7 @@ async def main() -> None:
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1", PORT).start()  # только этот ПК, снаружи недоступно
     log.info("Жду страницы от расширения на http://127.0.0.1:%s", PORT)
+    await _setup_profile(bot)
     note = _load_state().get("after_update")
     if note and _load_state().get("chat_id"):
         _save_state(after_update=None)
