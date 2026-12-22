@@ -1,11 +1,43 @@
-// Кнопка «В бота» на странице выдачи. Читает только ту страницу, которую ты открыл сам,
-// и только когда ты нажмёшь кнопку. Ничего не листает и не открывает в фоне.
+// Кнопка «В бота». Читает только страницу, которую ты открыл сам, и только по нажатию.
+// Ничего не листает и не открывает в фоне.
 (function () {
-  const isAvito = /(^|\.)avito\.ru$/.test(location.hostname) && /\/avtomobili\//.test(location.pathname);
+  const isAvito = /(^|\.)avito\.ru$/.test(location.hostname) && /\/avtomobili/.test(location.pathname);
   const isAutoru = location.hostname === "auto.ru" && /\/cars\//.test(location.pathname);
   if (!isAvito && !isAutoru) return;
-
   const isItem = isAvito && /_\d{6,}(?:[/?#]|$)/.test(location.pathname);
+
+  const pick = (root, sel) => root.querySelector(sel);
+  const html = (n) => (n ? n.outerHTML : "");
+
+  // из карточки выдачи берём только нужные куски, чтобы боту было легко
+  function avitoCard(c) {
+    const title = pick(c, '[data-marker="item-title"]') || pick(c, 'a[href*="_"]');
+    const parts = [title, pick(c, 'meta[itemprop="price"]'), pick(c, '[data-marker="item-specific-params"]'),
+      pick(c, 'meta[itemprop="description"]'), pick(c, '[data-marker="item-address"]')].map(html).join("");
+    return { html: `<div data-marker="item" data-item-id="${c.getAttribute("data-item-id") || ""}">${parts}</div>`,
+      text: (c.innerText || "").slice(0, 1500) };
+  }
+
+  function avitoItem() {
+    const paramsBox = pick(document, '[data-marker="item-view/item-params"]') || pick(document, '[class*="params"]');
+    const priceNode = pick(document, '[itemprop="price"][content]') || pick(document, '[data-marker="item-view/item-price"]');
+    const desc = pick(document, '[data-marker="item-view/item-description"]') || pick(document, '[itemprop="description"]');
+    return {
+      title: (pick(document, '[data-marker="item-view/title-info"]') || pick(document, "h1") || {}).innerText || document.title,
+      price: priceNode ? priceNode.getAttribute("content") || priceNode.innerText : "",
+      params: paramsBox ? [...paramsBox.querySelectorAll("li")].map((li) => li.innerText.trim()).slice(0, 60) : [],
+      description: desc ? desc.innerText.slice(0, 6000) : (pick(document, 'meta[property="og:description"]') || {}).content || "",
+      ld: [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent).slice(0, 5),
+    };
+  }
+
+  function payload(local) {
+    if (local) return { url: location.href, html: document.documentElement.outerHTML }; // бот на ПК
+    if (isItem) return { url: location.href, kind: "item", item: avitoItem() };
+    if (isAvito) return { url: location.href, kind: "search", cards: [...document.querySelectorAll('[data-marker="item"]')].map(avitoCard) };
+    const blobs = [...document.querySelectorAll("script")].map((s) => s.textContent).filter((t) => t.includes("price_info")).slice(0, 3);
+    return { url: location.href, kind: "autoru", blobs };
+  }
 
   function countCards() {
     if (isAvito) return document.querySelectorAll('[data-marker="item"]').length;
@@ -20,7 +52,6 @@
     background: "#229ED9", color: "#fff", font: "600 15px system-ui, sans-serif",
     boxShadow: "0 4px 14px rgba(0,0,0,.25)",
   });
-
   function label() {
     if (isItem) { btn.textContent = "Проверить в боте"; return; }
     const n = countCards();
@@ -32,19 +63,15 @@
   btn.addEventListener("click", () => {
     btn.disabled = true;
     btn.textContent = "Отправляю…";
-    chrome.runtime.sendMessage(
-      { type: "carscan-send", url: location.href, html: document.documentElement.outerHTML },
-      (res) => {
+    chrome.storage.sync.get({ botUrl: "" }, ({ botUrl }) => {
+      const local = !botUrl || botUrl.startsWith("http://127.0.0.1");
+      chrome.runtime.sendMessage({ type: "carscan-send", payload: payload(local) }, (res) => {
         btn.disabled = false;
-        if (res && res.ok) {
-          btn.textContent = res.item ? "Готово, ответ в Telegram" : `Готово: ${res.found} на странице, всего ${res.total}`;
-        } else {
-          btn.textContent = (res && res.error) || "Не получилось";
-        }
+        if (res && res.ok) btn.textContent = res.item ? "Готово, ответ в Telegram" : `Готово: ${res.found} на странице, всего ${res.total}`;
+        else btn.textContent = (res && res.error) || "Не получилось";
         setTimeout(label, 6000);
-      }
-    );
+      });
+    });
   });
-
   document.body.appendChild(btn);
 })();

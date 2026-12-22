@@ -1,0 +1,16 @@
+name = "avito-autoru-bot"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "Store"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Store"]
+
+[vars]
+# Через запятую: кому можно пользоваться ботом (id или @username). Пусто = всем.
+ALLOWED_USER_IDS = ""

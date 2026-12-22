@@ -1,0 +1,65 @@
+// Хранилище на Durable Object с SQLite (есть в бесплатном тарифе, создаётся само при деплое).
+import { DurableObject } from "cloudflare:workers";
+
+const SESSION_TTL = 2 * 60 * 60 * 1000; // выдача «живёт» 2 часа с последней страницы
+const MAX_LISTINGS = 600;
+
+export class Store extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS users (
+      user_id INTEGER PRIMARY KEY, chat_id INTEGER, api_key TEXT UNIQUE, dialog TEXT, updated INTEGER)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
+      user_id INTEGER, skey TEXT, site TEXT, query TEXT, listings TEXT, pages INTEGER, updated INTEGER,
+      PRIMARY KEY (user_id, skey))`);
+  }
+
+  getUser(userId) {
+    const row = this.sql.exec("SELECT * FROM users WHERE user_id = ?", userId).toArray()[0];
+    return row ? { ...row, dialog: row.dialog ? JSON.parse(row.dialog) : null } : null;
+  }
+
+  touchUser(userId, chatId) {
+    this.sql.exec(`INSERT INTO users (user_id, chat_id, updated) VALUES (?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, updated = excluded.updated`, userId, chatId, Date.now());
+  }
+
+  setDialog(userId, dialog) {
+    this.sql.exec("UPDATE users SET dialog = ? WHERE user_id = ?", dialog ? JSON.stringify(dialog) : null, userId);
+  }
+
+  ensureKey(userId) {
+    const u = this.getUser(userId);
+    if (u?.api_key) return u.api_key;
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    const key = btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" }[c]));
+    this.sql.exec("UPDATE users SET api_key = ? WHERE user_id = ?", key, userId);
+    return key;
+  }
+
+  resetKey(userId) {
+    this.sql.exec("UPDATE users SET api_key = NULL WHERE user_id = ?", userId);
+    return this.ensureKey(userId);
+  }
+
+  userByKey(key) {
+    if (!key || key.length < 16) return null;
+    return this.sql.exec("SELECT user_id, chat_id FROM users WHERE api_key = ?", key).toArray()[0] || null;
+  }
+
+  getSessions(userId) {
+    const now = Date.now();
+    this.sql.exec("DELETE FROM sessions WHERE updated < ?", now - SESSION_TTL);
+    return this.sql.exec("SELECT * FROM sessions WHERE user_id = ? ORDER BY updated DESC", userId).toArray()
+      .map((r) => ({ ...r, query: JSON.parse(r.query), listings: JSON.parse(r.listings) }));
+  }
+
+  saveSession(userId, s) {
+    const listings = Object.fromEntries(Object.entries(s.listings).slice(-MAX_LISTINGS));
+    this.sql.exec(`INSERT INTO sessions (user_id, skey, site, query, listings, pages, updated) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, skey) DO UPDATE SET site = excluded.site, query = excluded.query, listings = excluded.listings,
+      pages = excluded.pages, updated = excluded.updated`,
+      userId, s.skey, s.site, JSON.stringify(s.query), JSON.stringify(listings), s.pages, Date.now());
+  }
+}

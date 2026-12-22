@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Тачки ниже рынка: настройки</title>
+<style>
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; padding: 16px; width: 340px; color: #15171c; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: #555b66; }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 14px; border: 1px solid #c9ccd4; border-radius: 8px; }
+  button { margin-top: 14px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: #229ED9; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; }
+  #status { margin-top: 10px; min-height: 18px; color: #1a7f37; }
+  #status.err { color: #c62828; }
+</style>
+</head>
+<body>
+  <h1>Тачки ниже рынка</h1>
+  <p>Адрес и ключ пришлёт бот на команду /key.</p>
+  <label for="url">Адрес бота</label>
+  <input id="url" placeholder="https://avito-autoru-bot.….workers.dev" autocomplete="off">
+  <label for="key">Ключ</label>
+  <input id="key" placeholder="ключ из бота" autocomplete="off">
+  <button id="save">Сохранить</button>
+  <div id="status"></div>
+  <script src="options.js"></script>
+</body>
+</html>

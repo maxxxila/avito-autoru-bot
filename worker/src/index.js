@@ -1,0 +1,190 @@
+// Telegram-бот «Тачки ниже рынка» на Cloudflare Workers.
+// /tg      вебхук Telegram (проверяется секрет в заголовке)
+// /ingest  страницы от расширения (проверяется личный ключ пользователя)
+// /setup   после деплоя ставит вебхук, описание и меню (проверяется секрет)
+import { Store } from "./store.js";
+import * as dialog from "./dialog.js";
+import { searchLinks } from "./links.js";
+import { ingest } from "./ingest.js";
+import { formatItem, formatResult, esc, describe } from "./format.js";
+import * as texts from "./texts.js";
+
+export { Store };
+
+const TOP = 10;
+const MAX_BODY = 3 * 1024 * 1024;
+
+// Секрет вебхука выводим из токена бота, чтобы не заводить отдельный секрет.
+// Деплой из GitHub считает его так же: sha256("<токен>:carscan-webhook"), первые 48 символов.
+async function webhookSecret(env) {
+  if (env.WEBHOOK_SECRET) return env.WEBHOOK_SECRET;
+  const data = new TextEncoder().encode(`${env.BOT_TOKEN}:carscan-webhook`);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  return [...hash].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
+}
+
+function store(env) { return env.STORE.get(env.STORE.idFromName("main")); }
+
+async function tg(env, method, payload) {
+  const r = await fetch(`${env.TG_API || "https://api.telegram.org"}/bot${env.BOT_TOKEN}/${method}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+  });
+  return r.json().catch(() => ({}));
+}
+const send = (env, chatId, text, extra = {}) =>
+  tg(env, "sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+
+function allowed(env, user) {
+  const list = (env.ALLOWED_USER_IDS || "").split(/[\s,;]+/).filter(Boolean);
+  if (!list.length) return true;
+  return list.includes(String(user.id)) || (user.username && list.map((x) => x.replace(/^@/, "").toLowerCase()).includes(user.username.toLowerCase()));
+}
+
+function keyboard(field) {
+  if (field === "damaged") return { inline_keyboard: [[{ text: "Показывать", callback_data: "dmg:1" }, { text: "Без битых", callback_data: "dmg:0" }]] };
+  if (field === "model") return undefined;
+  return { inline_keyboard: [[{ text: "Любой", callback_data: "skip" }, { text: "Искать сразу", callback_data: "go" }]] };
+}
+
+async function askNext(env, st, userId, chatId, state) {
+  const todo = dialog.missingFields(state.q, state.given || []);
+  if (!todo.length) {
+    await st.setDialog(userId, null);
+    return finish(env, chatId, state.q);
+  }
+  state.field = todo[0];
+  await st.setDialog(userId, state);
+  return send(env, chatId, dialog.QUESTIONS[state.field], { reply_markup: keyboard(state.field) });
+}
+
+async function finish(env, chatId, q) {
+  const note = q.unknown?.length ? `\nНе понял: «${esc(q.unknown.join(" "))}».` : "";
+  const l = searchLinks(q);
+  return send(env, chatId,
+    `<b>${esc(describe(q))}</b>${note}\n\nОткрой <a href="${esc(l.avito)}">выдачу Авито</a> и нажми «В бота». `
+    + `Больше страниц = точнее сравнение.\nАвто.ру (пробно): <a href="${esc(l.autoru)}">выдача</a>`);
+}
+
+async function onMessage(env, msg, origin) {
+  const user = msg.from; const chatId = msg.chat.id; const text = (msg.text || "").trim();
+  if (!user || !text) return;
+  if (!allowed(env, user)) return send(env, chatId, `Нет доступа. Твой id: ${user.id}`);
+  const st = store(env);
+  await st.touchUser(user.id, chatId);
+  const cmd = text.startsWith("/") ? text.split(/[\s@]/)[0].toLowerCase() : null;
+  if (cmd === "/start" || cmd === "/help") {
+    await st.setDialog(user.id, null);
+    return send(env, chatId, texts.WELCOME);
+  }
+  if (cmd === "/id") return send(env, chatId, `Твой Telegram id: <code>${user.id}</code>`);
+  if (cmd === "/key" || cmd === "/newkey") {
+    const key = cmd === "/newkey" ? await st.resetKey(user.id) : await st.ensureKey(user.id);
+    return send(env, chatId, "Ключ для расширения:\n"
+      + `<code>${key}</code>\n\nНажми на значок расширения «Тачки ниже рынка» в браузере и вставь:\n`
+      + `адрес бота <code>${esc(origin)}</code>\nи этот ключ.\n\nКлюч личный, никому не отправляй. Новый ключ: /newkey`);
+  }
+  if (cmd === "/new" || cmd === "/cancel") {
+    await st.setDialog(user.id, { field: "model", given: [] });
+    return send(env, chatId, dialog.QUESTIONS.model);
+  }
+  if (cmd) return send(env, chatId, "Не знаю такой команды. /help");
+
+  const u = await st.getUser(user.id);
+  const state = u?.dialog;
+  if (state?.field && state.field !== "model" && state.q) {
+    const err = dialog.applyAnswer(state.q, state.field, text);
+    if (err) return send(env, chatId, err, { reply_markup: keyboard(state.field) });
+    state.given = [...(state.given || []), state.field];
+    return askNext(env, st, user.id, chatId, state);
+  }
+  const { q, err } = dialog.start(text);
+  if (err) {
+    await st.setDialog(user.id, { field: "model", given: [] });
+    return send(env, chatId, err);
+  }
+  return askNext(env, st, user.id, chatId, { q, given: [] });
+}
+
+async function onCallback(env, cb) {
+  const user = cb.from; const chatId = cb.message?.chat?.id;
+  await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
+  if (!chatId || !allowed(env, user)) return;
+  await tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
+  const st = store(env);
+  const u = await st.getUser(user.id);
+  const state = u?.dialog;
+  if (!state?.q) return;
+  if (cb.data === "go") { await st.setDialog(user.id, null); return finish(env, chatId, state.q); }
+  if (cb.data === "dmg:0" || cb.data === "dmg:1") state.q.include_damaged = cb.data === "dmg:1";
+  state.given = [...(state.given || []), state.field];
+  return askNext(env, st, user.id, chatId, state);
+}
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+
+async function onIngest(request, env) {
+  const origin = request.headers.get("Origin") || "";
+  if (origin && !/^(chrome|moz)-extension:\/\//.test(origin)) return json({ ok: false, error: "запрещено" }, 403);
+  const st = store(env);
+  const user = await st.userByKey(request.headers.get("X-Carscan-Key") || "");
+  if (!user) return json({ ok: false, error: "Неверный ключ. Возьми ключ у бота командой /key" }, 401);
+  const raw = await request.text();
+  if (raw.length > MAX_BODY) return json({ ok: false, error: "Слишком большая страница" }, 413);
+  let body;
+  try { body = JSON.parse(raw); } catch { return json({ ok: false, error: "пустой запрос" }, 400); }
+  const sessions = await st.getSessions(user.user_id);
+  const r = ingest(sessions, body);
+  if (r.error) return json({ ok: false, error: r.error }, 400);
+  const chatId = user.chat_id;
+  if (r.item) {
+    const item = r.kept.find((i) => i.id === r.item.id) || r.item;
+    let text = formatItem(null, item);
+    if (item.damaged == null && item.painted == null) text += "\nВ объявлении про ДТП и окрасы ничего не сказано, спроси продавца.";
+    if (!r.session) text += "\nЭтой машины нет в присланной выдаче, поэтому сравнить с рынком не с чем.";
+    else await st.saveSession(user.user_id, r.session);
+    await send(env, chatId, text);
+    return json({ ok: true, found: 1, total: r.session ? Object.keys(r.session.listings).length : 1, item: true });
+  }
+  await st.saveSession(user.user_id, r.session);
+  const total = Object.keys(r.session.listings).length;
+  if (!r.found) {
+    await send(env, chatId, "На присланной странице не нашёл объявлений. Возможно, сайт поменял разметку: напиши разработчику бота.");
+    return json({ ok: true, found: 0, total });
+  }
+  const extra = `Страниц прислано: ${r.session.pages}, новых объявлений с этой: ${r.added}, после фильтров осталось ${r.kept.length}.`;
+  for (const t of formatResult(r.session.query, r.kept, total, TOP, extra)) await send(env, chatId, t);
+  return json({ ok: true, found: r.found, total });
+}
+
+async function onSetup(request, env) {
+  const secret = await webhookSecret(env);
+  if (!env.BOT_TOKEN || request.headers.get("X-Admin") !== secret) return json({ ok: false }, 403);
+  const origin = new URL(request.url).origin;
+  const results = {
+    webhook: await tg(env, "setWebhook", { url: `${origin}/tg`, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: false }),
+    description: await tg(env, "setMyDescription", { description: texts.DESCRIPTION }),
+    short: await tg(env, "setMyShortDescription", { short_description: texts.SHORT_DESCRIPTION }),
+    commands: await tg(env, "setMyCommands", { commands: texts.COMMANDS.map(([command, description]) => ({ command, description })) }),
+  };
+  return json({ ok: Object.values(results).every((r) => r.ok), results: Object.fromEntries(Object.entries(results).map(([k, v]) => [k, v.ok ? "ok" : v.description || "ошибка"])) });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/tg") {
+      if (!env.BOT_TOKEN || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== (await webhookSecret(env))) {
+        return new Response("forbidden", { status: 403 });
+      }
+      const update = await request.json().catch(() => ({}));
+      const work = update.message ? onMessage(env, update.message, url.origin)
+        : update.callback_query ? onCallback(env, update.callback_query) : null;
+      if (work) ctx.waitUntil(work.catch((e) => console.error("update failed", e)));
+      return new Response("ok");
+    }
+    if (request.method === "POST" && url.pathname === "/ingest") return onIngest(request, env);
+    if (request.method === "POST" && url.pathname === "/setup") return onSetup(request, env);
+    if (url.pathname === "/") return new Response("Тачки ниже рынка: бот работает.", { headers: { "content-type": "text/plain; charset=utf-8" } });
+    return new Response("not found", { status: 404 });
+  },
+};

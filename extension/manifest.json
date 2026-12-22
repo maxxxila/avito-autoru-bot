@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Тачки ниже рынка: выдача в Telegram-бота",
   "short_name": "Тачки ниже рынка",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Кнопка «В бота» на выдаче машин Авито и Авто.ру: отправляет открытую страницу в твоего Telegram-бота для подборки.",
   "icons": {
     "16": "icons/icon16.png",
@@ -10,7 +10,14 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "host_permissions": ["http://127.0.0.1:8765/*"],
+  "action": {
+    "default_title": "Настройки: адрес бота и ключ",
+    "default_popup": "options.html",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" }
+  },
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "permissions": ["storage"],
+  "host_permissions": ["https://*.workers.dev/*", "http://127.0.0.1:8765/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {

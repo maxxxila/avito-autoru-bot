@@ -1,0 +1,39 @@
+// Приём страниц от расширения: копим объявления по одной выдаче и пересчитываем рынок.
+import { avitoSearch, avitoItem, autoruJson } from "./parse.js";
+import { queryFromUrl, isItemPage, keep } from "./links.js";
+import { score, dedupe } from "./scoring.js";
+
+const skeyOf = (site, q) => [site, q.region, q.brand, q.model].join("|");
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+export function ingest(sessions, body) {
+  // sessions: сессии пользователя (из хранилища). Вернёт { session, found, kept, item, error }.
+  const url = String(body.url || "");
+  if (isItemPage(url)) {
+    const item = avitoItem(url, body.item || {});
+    const sess = sessions.find((s) => s.listings[item.id]);
+    if (!sess) return { session: null, found: 1, kept: [item], item };
+    const old = sess.listings[item.id];
+    item.city ||= old.city; item.price ||= old.price; item.title ||= old.title;
+    sess.listings[item.id] = item;
+    const kept = score(dedupe(Object.values(clone(sess.listings)).filter((i) => keep(i, sess.query) || i.id === item.id)));
+    return { session: sess, found: 1, kept, item };
+  }
+  const parsed = queryFromUrl(url);
+  if (!parsed) return { error: "Это не страница выдачи машин на Авито или Авто.ру. Открой выдачу по марке и модели." };
+  const { site, q, had } = parsed;
+  const skey = skeyOf(site, q);
+  let sess = sessions.find((s) => s.skey === skey);
+  if (!sess) sess = { skey, site, query: q, listings: {}, pages: 0 };
+  else if (had) sess.query = q;
+  sess.pages += 1;
+  const items = site === "avito" ? avitoSearch(body.cards || []) : autoruJson(body.blobs || []);
+  let added = 0;
+  for (const it of items) {
+    const old = sess.listings[it.id];
+    if (!old) added += 1; else if (old.checked) continue;
+    sess.listings[it.id] = it;
+  }
+  const kept = score(dedupe(Object.values(clone(sess.listings)).filter((i) => keep(i, sess.query))));
+  return { session: sess, found: items.length, added, kept };
+}

@@ -6,3 +6,6 @@ debug/
 data/
 *.zip
 dist/
+worker/node_modules/
+worker/.dev.vars
+worker/.wrangler/
