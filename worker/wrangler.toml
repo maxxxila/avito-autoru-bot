@@ -3,6 +3,10 @@ main = "src/index.js"
 compatibility_date = "2025-09-01"
 workers_dev = true
 
+# id версии при каждом деплое: по нему бот понимает, что надо заново поставить вебхук и описание
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
 [[durable_objects.bindings]]
 name = "STORE"
 class_name = "Store"

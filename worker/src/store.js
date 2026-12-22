@@ -13,6 +13,19 @@ export class Store extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
       user_id INTEGER, skey TEXT, site TEXT, query TEXT, listings TEXT, pages INTEGER, updated INTEGER,
       PRIMARY KEY (user_id, skey))`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
+  }
+
+  // true, если этот вызов «забрал» настройку для данной версии (чтобы не ставить вебхук дважды)
+  claimSetup(version) {
+    const row = this.sql.exec("SELECT v FROM meta WHERE k = 'setup_version'").toArray()[0];
+    if (row && row.v === version) return false;
+    this.sql.exec("INSERT INTO meta (k, v) VALUES ('setup_version', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", version);
+    return true;
+  }
+
+  forgetSetup() {
+    this.sql.exec("DELETE FROM meta WHERE k = 'setup_version'");
   }
 
   getUser(userId) {

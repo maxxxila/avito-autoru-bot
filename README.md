@@ -6,17 +6,18 @@
 
 ## Бот на Cloudflare
 
-Один раз:
-1. Зарегистрируйся в Cloudflare (бесплатный тариф) и открой раздел Workers & Pages: там выбери поддомен для `workers.dev`.
-2. My Profile → API Tokens → Create Token → шаблон «Edit Cloudflare Workers». Скопируй токен.
-   Account ID видно в правой колонке на главной странице аккаунта.
-3. В репозитории на GitHub: Settings → Secrets and variables → Actions → New repository secret. Добавь три секрета:
-   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` и `BOT_TOKEN` (токен бота из `.env`).
-4. Actions → «Деплой бота в Cloudflare» → Run workflow. В конце лога будет адрес бота.
-5. Останови бота на ПК: Telegram отдаёт сообщения либо серверу, либо ПК.
-6. Напиши боту `/key`, нажми на значок расширения и вставь адрес и ключ.
+Деплой делает сам Cloudflare (Workers Builds): репозиторий подключён к воркеру `avito-autoru-bot`,
+каждый пуш в main выкатывается сам. Настройки воркера в Cloudflare:
 
-Дальше каждое изменение в `worker/` на GitHub само выкатывается на Cloudflare.
+- Settings → Build: Root directory `worker`, Deploy command `npx wrangler deploy`.
+- Settings → Variables and Secrets: секрет `BOT_TOKEN` (токен бота). Тип Secret, не Text.
+
+После деплоя открой адрес бота (`https://avito-autoru-bot.<поддомен>.workers.dev`) в браузере: бот сам поставит
+вебхук Telegram, описание и меню и покажет «бот работает». Это нужно только после первого деплоя:
+дальше бот обновляет описание и меню сам при первом сообщении после деплоя.
+Потом останови бота на ПК, напиши боту `/key`, нажми на значок расширения и вставь адрес и ключ.
+
+GitHub Actions только гоняет тесты, деплоя там нет.
 Тесты: `cd worker && npm test`. Локально: `npx wrangler dev` (файл `.dev.vars` с `BOT_TOKEN=…`).
 
 

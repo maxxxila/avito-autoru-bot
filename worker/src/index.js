@@ -156,17 +156,34 @@ async function onIngest(request, env) {
   return json({ ok: true, found: r.found, total });
 }
 
-async function onSetup(request, env) {
+async function setupBot(env, origin) {
   const secret = await webhookSecret(env);
-  if (!env.BOT_TOKEN || request.headers.get("X-Admin") !== secret) return json({ ok: false }, 403);
-  const origin = new URL(request.url).origin;
   const results = {
     webhook: await tg(env, "setWebhook", { url: `${origin}/tg`, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: false }),
     description: await tg(env, "setMyDescription", { description: texts.DESCRIPTION }),
     short: await tg(env, "setMyShortDescription", { short_description: texts.SHORT_DESCRIPTION }),
     commands: await tg(env, "setMyCommands", { commands: texts.COMMANDS.map(([command, description]) => ({ command, description })) }),
   };
-  return json({ ok: Object.values(results).every((r) => r.ok), results: Object.fromEntries(Object.entries(results).map(([k, v]) => [k, v.ok ? "ok" : v.description || "ошибка"])) });
+  return { ok: Object.values(results).every((r) => r.ok), results: Object.fromEntries(Object.entries(results).map(([k, v]) => [k, v.ok ? "ok" : v.description || "ошибка"])) };
+}
+
+async function onSetup(request, env) {
+  const secret = await webhookSecret(env);
+  if (!env.BOT_TOKEN || request.headers.get("X-Admin") !== secret) return json({ ok: false }, 403);
+  return json(await setupBot(env, new URL(request.url).origin));
+}
+
+// После каждого деплоя при первом открытии адреса бота ставим вебхук, описание и меню.
+// Адрес вебхука всегда свой же, так что чужой вызов ничего не сломает.
+async function autoSetup(env, origin) {
+  if (!env.BOT_TOKEN) return { ok: false, note: "Нет секрета BOT_TOKEN: добавь его в настройках воркера (Variables and Secrets)." };
+  const version = env.CF_VERSION_METADATA?.id || "dev";
+  const st = store(env);
+  if (!(await st.claimSetup(version))) return { ok: true, note: "уже настроено" };
+  let r;
+  try { r = await setupBot(env, origin); } catch (e) { r = { ok: false, note: `Telegram не ответил (${e.message})` }; }
+  if (!r.ok) await st.forgetSetup();
+  return r;
 }
 
 export default {
@@ -180,11 +197,18 @@ export default {
       const work = update.message ? onMessage(env, update.message, url.origin)
         : update.callback_query ? onCallback(env, update.callback_query) : null;
       if (work) ctx.waitUntil(work.catch((e) => console.error("update failed", e)));
+      // после нового деплоя обновим описание и меню при первом же сообщении
+      ctx.waitUntil(autoSetup(env, url.origin).catch((e) => console.error("setup failed", e)));
       return new Response("ok");
     }
     if (request.method === "POST" && url.pathname === "/ingest") return onIngest(request, env);
     if (request.method === "POST" && url.pathname === "/setup") return onSetup(request, env);
-    if (url.pathname === "/") return new Response("Тачки ниже рынка: бот работает.", { headers: { "content-type": "text/plain; charset=utf-8" } });
+    if (url.pathname === "/") {
+      const r = await autoSetup(env, url.origin);
+      const text = r.ok ? `Тачки ниже рынка: бот работает.\nАдрес для расширения: ${url.origin}`
+        : `Бот не настроен: ${r.note || JSON.stringify(r.results)}`;
+      return new Response(text, { status: r.ok ? 200 : 500, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
     return new Response("not found", { status: 404 });
   },
 };
