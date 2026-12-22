@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { ingest } from "../src/ingest.js";
 import { searchLinks } from "../src/links.js";
 import { parseQuery } from "../src/query.js";
+import { applyAnswer } from "../src/dialog.js";
 
 const card = (id, price, year, km, extra = "") => ({
   html: `<div data-marker="item"><a data-marker="item-title" href="/chelyabinsk/avtomobili/hyundai_solaris_${year}_${id}">Hyundai Solaris 1.6 AT, ${year}, ${km} км</a><meta itemprop="price" content="${price}"><p data-marker="item-specific-params">${km} км ${extra}</p></div>`,
@@ -36,4 +37,18 @@ test("item page updates its search", () => {
 
 test("not a search page", () => {
   assert.ok(ingest([], { url: "https://www.avito.ru/moskva/kvartiry" }).error);
+});
+
+test("ответ «нет» про битые держится, даже если Авито потерял фильтры из адреса", () => {
+  const q = parseQuery("hyundai solaris челябинск");
+  applyAnswer(q, "damaged", "НЕТ");
+  assert.equal(q.include_damaged, false);
+  const bare = "https://www.avito.ru/chelyabinsk/avtomobili/hyundai/solaris?s=104";
+  const r = ingest([], { url: bare, cards: page1 }, q);
+  assert.equal(r.kept.length, 5);
+  assert.ok(r.kept.every((i) => !i.damaged));
+  assert.equal(r.session.query.include_damaged, false);
+  // другая модель: фильтры прошлого поиска не применяются
+  const other = ingest([], { url: "https://www.avito.ru/chelyabinsk/avtomobili/kia/rio", cards: page1 }, q);
+  assert.equal(other.session.query.include_damaged, true);
 });

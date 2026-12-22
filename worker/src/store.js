@@ -61,6 +61,20 @@ export class Store extends DurableObject {
     return this.sql.exec("SELECT user_id, chat_id FROM users WHERE api_key = ?", key).toArray()[0] || null;
   }
 
+  // последний поиск, который бот выдал ссылкой: его фильтры применяются, если сайт потерял их из адреса
+  setLast(userId, q) {
+    this.sql.exec("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", `last:${userId}`, JSON.stringify(q));
+  }
+
+  getLast(userId) {
+    const row = this.sql.exec("SELECT v FROM meta WHERE k = ?", `last:${userId}`).toArray()[0];
+    return row ? JSON.parse(row.v) : null;
+  }
+
+  clearSessions(userId) {
+    this.sql.exec("DELETE FROM sessions WHERE user_id = ?", userId);
+  }
+
   getSessions(userId) {
     const now = Date.now();
     this.sql.exec("DELETE FROM sessions WHERE updated < ?", now - SESSION_TTL);

@@ -6,7 +6,7 @@ import { score, dedupe } from "./scoring.js";
 const skeyOf = (site, q) => [site, q.region, q.brand, q.model].join("|");
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
-export function ingest(sessions, body) {
+export function ingest(sessions, body, last = null) {
   // sessions: сессии пользователя (из хранилища). Вернёт { session, found, kept, item, error }.
   const url = String(body.url || "");
   if (isItemPage(url)) {
@@ -21,7 +21,15 @@ export function ingest(sessions, body) {
   }
   const parsed = queryFromUrl(url);
   if (!parsed) return { error: "Это не страница выдачи машин на Авито или Авто.ру. Открой выдачу по марке и модели." };
-  const { site, q, had } = parsed;
+  const { site, q } = parsed;
+  let { had } = parsed;
+  // Авито теряет фильтры из адреса, когда листаешь страницы или меняешь сортировку:
+  // тогда берём фильтры последнего поиска в боте по той же модели
+  if (!had && last && last.brand === q.brand && last.model === q.model) {
+    for (const k of ["year_from", "year_to", "mileage_to", "price_from", "price_to"]) if (q[k] == null) q[k] = last[k] ?? null;
+    q.include_damaged = last.include_damaged !== false;
+    had = true;
+  }
   const skey = skeyOf(site, q);
   let sess = sessions.find((s) => s.skey === skey);
   if (!sess) sess = { skey, site, query: q, listings: {}, pages: 0 };

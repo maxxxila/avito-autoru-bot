@@ -50,14 +50,17 @@ async function askNext(env, st, userId, chatId, state) {
   const todo = dialog.missingFields(state.q, state.given || []);
   if (!todo.length) {
     await st.setDialog(userId, null);
-    return finish(env, chatId, state.q);
+    return finish(env, st, userId, chatId, state.q);
   }
   state.field = todo[0];
   await st.setDialog(userId, state);
   return send(env, chatId, dialog.QUESTIONS[state.field], { reply_markup: keyboard(state.field) });
 }
 
-async function finish(env, chatId, q) {
+async function finish(env, st, userId, chatId, q) {
+  // новый поиск начинается с чистого листа и запоминает фильтры
+  await st.clearSessions(userId);
+  await st.setLast(userId, q);
   const note = q.unknown?.length ? `\nНе понял: «${esc(q.unknown.join(" "))}».` : "";
   const l = searchLinks(q);
   return send(env, chatId,
@@ -114,7 +117,7 @@ async function onCallback(env, cb) {
   const u = await st.getUser(user.id);
   const state = u?.dialog;
   if (!state?.q) return;
-  if (cb.data === "go") { await st.setDialog(user.id, null); return finish(env, chatId, state.q); }
+  if (cb.data === "go") { await st.setDialog(user.id, null); return finish(env, st, user.id, chatId, state.q); }
   if (cb.data === "dmg:0" || cb.data === "dmg:1") state.q.include_damaged = cb.data === "dmg:1";
   state.given = [...(state.given || []), state.field];
   return askNext(env, st, user.id, chatId, state);
@@ -133,7 +136,7 @@ async function onIngest(request, env) {
   let body;
   try { body = JSON.parse(raw); } catch { return json({ ok: false, error: "пустой запрос" }, 400); }
   const sessions = await st.getSessions(user.user_id);
-  const r = ingest(sessions, body);
+  const r = ingest(sessions, body, await st.getLast(user.user_id));
   if (r.error) return json({ ok: false, error: r.error }, 400);
   const chatId = user.chat_id;
   if (r.item) {
