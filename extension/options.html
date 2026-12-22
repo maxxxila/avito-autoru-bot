@@ -12,15 +12,20 @@
   button { margin-top: 14px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: #229ED9; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; }
   #status { margin-top: 10px; min-height: 18px; color: #1a7f37; }
   #status.err { color: #c62828; }
+  details { margin-top: 12px; color: #555b66; }
+  summary { cursor: pointer; }
 </style>
 </head>
 <body>
   <h1>Тачки ниже рынка</h1>
-  <p>Адрес и ключ пришлёт бот на команду /key.</p>
-  <label for="url">Адрес бота</label>
-  <input id="url" placeholder="https://avito-autoru-bot.….workers.dev" autocomplete="off">
+  <p>Ключ пришлёт бот @avto_chck_bot на команду /key.</p>
   <label for="key">Ключ</label>
   <input id="key" placeholder="ключ из бота" autocomplete="off">
+  <details>
+    <summary>Другой адрес бота</summary>
+    <label for="url">Адрес бота</label>
+    <input id="url" placeholder="пусто = основной сервер" autocomplete="off">
+  </details>
   <button id="save">Сохранить</button>
   <div id="status"></div>
   <script src="options.js"></script>

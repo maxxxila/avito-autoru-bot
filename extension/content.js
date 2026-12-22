@@ -64,7 +64,7 @@
     btn.disabled = true;
     btn.textContent = "Отправляю…";
     chrome.storage.sync.get({ botUrl: "" }, ({ botUrl }) => {
-      const local = !botUrl || botUrl.startsWith("http://127.0.0.1");
+      const local = botUrl.startsWith("http://127.0.0.1");
       chrome.runtime.sendMessage({ type: "carscan-send", payload: payload(local) }, (res) => {
         btn.disabled = false;
         if (res && res.ok) btn.textContent = res.item ? "Готово, ответ в Telegram" : `Готово: ${res.found} на странице, всего ${res.total}`;
