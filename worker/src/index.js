@@ -174,8 +174,17 @@ async function onIngest(request, env) {
     await send(env, chatId, "На присланной странице не нашёл объявлений. Возможно, сайт поменял разметку: напиши разработчику бота.");
     return json({ ok: true, found: 0, total });
   }
-  for (const t of formatResult(r.session.query, r.kept, total, TOP)) await send(env, chatId, t);
-  return json({ ok: true, found: r.found, total });
+  const msgs = formatResult(r.session.query, r.kept, total, TOP, r.rejected, r.session.pages);
+  // одна подборка = одно сообщение: следующие страницы обновляют его, а не шлют новое
+  if (msgs.length === 1 && r.session.msg) {
+    const e = await tg(env, "editMessageText", { chat_id: chatId, message_id: r.session.msg, text: msgs[0],
+      parse_mode: "HTML", disable_web_page_preview: true });
+    if (e.ok || /not modified/i.test(e.description || "")) return json({ ok: true, found: r.found, total, added: r.added });
+  }
+  let last = null;
+  for (const t of msgs) last = await send(env, chatId, t);
+  if (msgs.length === 1 && last?.result?.message_id) await st.setSessionMsg(user.user_id, r.session.skey, last.result.message_id);
+  return json({ ok: true, found: r.found, total, added: r.added });
 }
 
 async function setupBot(env, origin) {

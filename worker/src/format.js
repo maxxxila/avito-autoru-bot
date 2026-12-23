@@ -43,9 +43,14 @@ export function formatItem(n, i, q = null) {
   return lines.join("\n");
 }
 
-export function formatResult(q, listings, total, top = 10) {
-  const head = `<b>${esc(describe(q))}</b>\n${total} объявлений, подходят ${listings.length}`;
-  if (!listings.length) return [`${head}\n\nНичего не подошло. Попробуй шире: без года или с бо́льшим бюджетом.`];
+const WHY = { price: "не в бюджете", mileage: "пробег больше", year: "не те годы", damaged: "битые", city: "другой город" };
+
+export function formatResult(q, listings, total, top = 10, rejected = {}, pages = 1) {
+  const head = `<b>${esc(describe(q))}</b>\nСтраниц ${pages}, объявлений ${total}, подходят ${listings.length}`;
+  if (!listings.length) {
+    const why = Object.entries(rejected).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${WHY[k] || k}: ${n}`).join(" · ");
+    return [`${head}\n\nПод фильтры ничего не попало.${why ? `\n<i>${esc(why)}</i>` : ""}\nПопробуй шире: /new`];
+  }
   const body = listings.slice(0, top).map((i, k) => formatItem(k + 1, i, q)).join("\n\n");
   let tail = "";
   if (listings.slice(0, top).some((i) => i.damaged == null && !i.checked)) {

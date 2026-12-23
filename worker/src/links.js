@@ -66,13 +66,18 @@ export function otherCity(item, q) {
   return Object.values(REGION_NAMES).some((n) => n !== here && loc.startsWith(stem(n)) && stem(n).length >= 4);
 }
 
+// почему объявление не подошло (null — подошло)
+export function rejectReason(item, q) {
+  if (otherCity(item, q)) return "city";
+  if (q.year_from && item.year && item.year < q.year_from) return "year";
+  if (q.year_to && item.year && item.year > q.year_to) return "year";
+  if (q.price_to && item.price && item.price > q.price_to) return "price";
+  if (q.price_from && item.price && item.price < q.price_from) return "price";
+  if (q.mileage_to && item.mileage && item.mileage > q.mileage_to) return "mileage";
+  if (!q.include_damaged && item.damaged) return "damaged";
+  return null;
+}
+
 export function keep(item, q) {
-  if (otherCity(item, q)) return false;
-  if (q.year_from && item.year && item.year < q.year_from) return false;
-  if (q.year_to && item.year && item.year > q.year_to) return false;
-  if (q.mileage_to && item.mileage && item.mileage > q.mileage_to) return false;
-  if (q.price_to && item.price && item.price > q.price_to) return false;
-  if (q.price_from && item.price && item.price < q.price_from) return false;
-  if (!q.include_damaged && item.damaged) return false;
-  return true;
+  return rejectReason(item, q) === null;
 }

@@ -88,7 +88,9 @@
       chrome.runtime.sendMessage({ type: "carscan-send", payload: payload(local) }, (res) => {
         btn.disabled = false;
         if (res && res.ok) {
-          btn.textContent = res.item ? "Готово, ответ в Telegram" : `Готово: ${res.found} на странице, всего ${res.total}`;
+          if (res.item) btn.textContent = "Готово, ответ в Telegram";
+          else if (res.added === 0) btn.textContent = "Эта страница уже была";
+          else btn.textContent = `Готово: всего ${res.total}`;
           if (isAvito && !isItem && res.found) next.style.display = "block";
         }
         else btn.textContent = (res && res.error) || "Не получилось";

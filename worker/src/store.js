@@ -14,6 +14,8 @@ export class Store extends DurableObject {
       user_id INTEGER, skey TEXT, site TEXT, query TEXT, listings TEXT, pages INTEGER, updated INTEGER,
       PRIMARY KEY (user_id, skey))`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
+    // сообщение с подборкой, которое бот обновляет при каждой новой странице
+    try { this.sql.exec("ALTER TABLE sessions ADD COLUMN msg INTEGER"); } catch { /* колонка уже есть */ }
   }
 
   // true, если этот вызов «забрал» настройку для данной версии (чтобы не ставить вебхук дважды)
@@ -89,6 +91,10 @@ export class Store extends DurableObject {
     this.sql.exec("DELETE FROM sessions WHERE updated < ?", now - SESSION_TTL);
     return this.sql.exec("SELECT * FROM sessions WHERE user_id = ? ORDER BY updated DESC", userId).toArray()
       .map((r) => ({ ...r, query: JSON.parse(r.query), listings: JSON.parse(r.listings) }));
+  }
+
+  setSessionMsg(userId, skey, msg) {
+    this.sql.exec("UPDATE sessions SET msg = ? WHERE user_id = ? AND skey = ?", msg, userId, skey);
   }
 
   saveSession(userId, s) {

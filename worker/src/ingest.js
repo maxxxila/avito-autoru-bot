@@ -1,6 +1,6 @@
 // Приём страниц от расширения: копим объявления по одной выдаче и пересчитываем рынок.
 import { avitoSearch, avitoItem, autoruJson } from "./parse.js";
-import { queryFromUrl, isItemPage, keep } from "./links.js";
+import { queryFromUrl, isItemPage, keep, rejectReason } from "./links.js";
 import { score, dedupe } from "./scoring.js";
 
 const skeyOf = (site, q) => [site, q.region, q.brand, q.model].join("|");
@@ -34,7 +34,6 @@ export function ingest(sessions, body, last = null) {
   let sess = sessions.find((s) => s.skey === skey);
   if (!sess) sess = { skey, site, query: q, listings: {}, pages: 0 };
   else if (had) sess.query = q;
-  sess.pages += 1;
   const items = site === "avito" ? avitoSearch(body.cards || []) : autoruJson(body.blobs || []);
   let added = 0;
   for (const it of items) {
@@ -42,6 +41,10 @@ export function ingest(sessions, body, last = null) {
     if (!old) added += 1; else if (old.checked) continue;
     sess.listings[it.id] = it;
   }
-  const kept = score(dedupe(Object.values(clone(sess.listings)).filter((i) => keep(i, sess.query))));
-  return { session: sess, found: items.length, added, kept };
+  if (added || !sess.pages) sess.pages += 1; // повторно присланная страница не считается
+  const all = Object.values(clone(sess.listings));
+  const kept = score(dedupe(all.filter((i) => keep(i, sess.query))));
+  const rejected = {};
+  for (const i of all) { const r = rejectReason(i, sess.query); if (r) rejected[r] = (rejected[r] || 0) + 1; }
+  return { session: sess, found: items.length, added, kept, rejected };
 }
