@@ -175,14 +175,10 @@ async function onIngest(request, env) {
     return json({ ok: true, found: 0, total });
   }
   const msgs = formatResult(r.session.query, r.kept, total, TOP, r.rejected, r.session.pages);
-  // одна подборка = одно сообщение: следующие страницы обновляют его, а не шлют новое
-  if (msgs.length === 1 && r.session.msg) {
-    const e = await tg(env, "editMessageText", { chat_id: chatId, message_id: r.session.msg, text: msgs[0],
-      parse_mode: "HTML", disable_web_page_preview: true });
-    if (e.ok || /not modified/i.test(e.description || "")) return json({ ok: true, found: r.found, total, added: r.added });
-  }
+  // одна подборка = одно сообщение внизу чата: шлём свежую и удаляем прошлую
   let last = null;
   for (const t of msgs) last = await send(env, chatId, t);
+  if (r.session.msg) await tg(env, "deleteMessage", { chat_id: chatId, message_id: r.session.msg });
   if (msgs.length === 1 && last?.result?.message_id) await st.setSessionMsg(user.user_id, r.session.skey, last.result.message_id);
   return json({ ok: true, found: r.found, total, added: r.added });
 }
