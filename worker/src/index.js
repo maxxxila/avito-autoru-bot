@@ -7,6 +7,7 @@ import * as dialog from "./dialog.js";
 import { searchLinks } from "./links.js";
 import { ingest } from "./ingest.js";
 import { formatItem, formatResult, esc, describe } from "./format.js";
+import { PRIVACY_HTML } from "./privacy.js";
 import * as texts from "./texts.js";
 
 export { Store };
@@ -226,6 +227,9 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/ingest") return onIngest(request, env);
     if (request.method === "POST" && url.pathname === "/setup") return onSetup(request, env);
+    if (url.pathname === "/privacy") {
+      return new Response(PRIVACY_HTML, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
     if (url.pathname === "/") {
       const r = await autoSetup(env, url.origin);
       const text = r.ok ? `Тачки ниже рынка: бот работает.\nАдрес для расширения: ${url.origin}`
