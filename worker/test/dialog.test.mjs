@@ -43,5 +43,5 @@ test("под вопросом видно, что бот понял из отве
   assert.equal(answerLabel(q, "region"), "Челябинск");
   applyAnswer(q, "damaged", "нет");
   assert.equal(answerLabel(q, "damaged"), "без битых");
-  assert.equal(questionTitle("year"), "Год?");
+  assert.equal(questionTitle("year"), "Год выпуска?");
 });

@@ -1,14 +1,16 @@
 // Короткий диалог: бот спрашивает только то, чего не было в первом сообщении.
 import { parseQuery, QueryError, emptyQuery, REGION_NAMES, rub } from "./query.js";
 
-export const QUESTIONS = {
-  model: "Какая машина? (hyundai solaris)",
-  year: "Год? (2017-2020, от 2018, 2019)",
-  price: "Бюджет? (до 900к, от 700 тыс до 1.2 млн)",
-  mileage: "Пробег до? (120 тыс)",
-  region: "Город? (москва, спб, челябинск)",
-  damaged: "Битые показывать? (да / нет)",
+// Вопрос и подсказка. Подсказка серым курсивом под вопросом, без скобок.
+export const ASK = {
+  model: ["Какая машина?", "hyundai solaris, киа рио"],
+  year: ["Год выпуска?", "2017-2020, от 2018"],
+  price: ["Бюджет?", "до 900к, от 700 тыс до 1.2 млн"],
+  mileage: ["Пробег до?", "120 тыс"],
+  region: ["Город?", "москва, спб, челябинск"],
+  damaged: ["Битые показывать?", "да или нет"],
 };
+export const QUESTIONS = Object.fromEntries(Object.entries(ASK).map(([k, [q, hint]]) => [k, `<b>${q}</b>\n<i>например: ${hint}</i>`]));
 export const ORDER = ["year", "price", "mileage", "region", "damaged"];
 const SKIP = new Set(["-", "—", "любой", "любая", "любые", "не важно", "неважно", "нет", "пропустить", "пропуск", "все", "всё"]);
 
@@ -38,22 +40,22 @@ export function applyAnswer(q, field, text) {
     if (["-", "—", "любые", "все", "всё", "не важно", "неважно", "пропустить"].includes(t)) { q.include_damaged = true; return null; }
     if (/(^|\s)(нет|без|не надо|не показ|убери|скрой|только целые|no)(\s|$|[\p{L}])|^н$/u.test(t)) { q.include_damaged = false; return null; }
     if (/(^|\s)(да|показ|покажи|можно|ок|ага|yes)|^д$/u.test(t)) { q.include_damaged = true; return null; }
-    return "Не понял. Битые показывать? (да / нет)";
+    return "Не понял 🙃 Ответь <b>да</b> или <b>нет</b>";
   }
   if (SKIP.has(t)) return null;
   try {
     if (field === "year") {
       const p = probe(t);
-      if (p.year_from == null && p.year_to == null) return "Не понял год. Пример: 2017-2020 или от 2018";
+      if (p.year_from == null && p.year_to == null) return "Не понял год 🙃\n<i>например: 2017-2020 или от 2018</i>";
       q.year_from = p.year_from; q.year_to = p.year_to;
     } else if (field === "price") {
       const p = probe(/до|от/.test(t) ? t : `до ${t}`);
-      if (p.price_from == null && p.price_to == null) return "Не понял цену. Пример: до 900к";
+      if (p.price_from == null && p.price_to == null) return "Не понял бюджет 🙃\n<i>например: до 900к</i>";
       if (p.price_to && p.price_to < 10000) p.price_to *= 1000;
       q.price_from = p.price_from; q.price_to = p.price_to;
     } else if (field === "mileage") {
       const p = probe(t.includes("пробег") ? t : `пробег ${t.startsWith("до") ? t : "до " + t}`);
-      if (p.mileage_to == null) return "Не понял пробег. Пример: 120 тыс";
+      if (p.mileage_to == null) return "Не понял пробег 🙃\n<i>например: 120 тыс</i>";
       if (p.mileage_to < 1000) p.mileage_to *= 1000;
       q.mileage_to = p.mileage_to;
     } else if (field === "region") {
@@ -62,7 +64,7 @@ export function applyAnswer(q, field, text) {
       q.region = p.region;
     }
   } catch (e) {
-    if (e instanceof QueryError) return "Не понял. " + QUESTIONS[field];
+    if (e instanceof QueryError) return `Не понял. ${QUESTIONS[field]}`;
     throw e;
   }
   return null;
@@ -90,5 +92,5 @@ export function answerLabel(q, field) {
 }
 
 export function questionTitle(field) {
-  return QUESTIONS[field].split(" (")[0];
+  return ASK[field][0];
 }

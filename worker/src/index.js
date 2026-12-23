@@ -72,11 +72,11 @@ async function finish(env, st, userId, chatId, q) {
   // новый поиск начинается с чистого листа и запоминает фильтры
   await st.clearSessions(userId);
   await st.setLast(userId, q);
-  const note = q.unknown?.length ? `\nНе понял: «${esc(q.unknown.join(" "))}».` : "";
+  const note = q.unknown?.length ? `\n<i>не понял: ${esc(q.unknown.join(" "))}</i>` : "";
   const l = searchLinks(q);
   return send(env, chatId,
-    `<b>${esc(describe(q))}</b>${note}\n\nОткрой <a href="${esc(l.avito)}">выдачу Авито</a> и нажми «В бота». `
-    + `Больше страниц = точнее сравнение.\nАвто.ру (пробно): <a href="${esc(l.autoru)}">выдача</a>`);
+    `🔎 <b>${esc(describe(q))}</b>${note}\n\nОткрой выдачу и жми синюю кнопку «В бота». Чем больше страниц, тем точнее сравнение.`,
+    { reply_markup: { inline_keyboard: [[{ text: "Выдача Авито", url: l.avito }, { text: "Авто.ру (бета)", url: l.autoru }]] } });
 }
 
 async function onMessage(env, msg, origin) {
@@ -115,7 +115,7 @@ async function onMessage(env, msg, origin) {
   const { q, err } = dialog.start(text);
   if (err) {
     await st.setDialog(user.id, { field: "model", given: [] });
-    return send(env, chatId, err);
+    return send(env, chatId, esc(err));
   }
   return askNext(env, st, user.id, chatId, { q, given: [] });
 }
@@ -162,8 +162,8 @@ async function onIngest(request, env) {
   if (r.item) {
     const item = r.kept.find((i) => i.id === r.item.id) || r.item;
     let text = formatItem(null, item);
-    if (item.damaged == null && item.painted == null) text += "\nВ объявлении про ДТП и окрасы ничего не сказано, спроси продавца.";
-    if (!r.session) text += "\nЭтой машины нет в присланной выдаче, поэтому сравнить с рынком не с чем.";
+    if (item.damaged == null && item.painted == null) text += "\n<i>Про ДТП и окрасы в объявлении ни слова, спроси продавца.</i>";
+    if (!r.session) text += "\n<i>Сравнить не с чем: сначала пришли выдачу по этой модели.</i>";
     else await st.saveSession(user.user_id, r.session);
     await send(env, chatId, text);
     return json({ ok: true, found: 1, total: r.session ? Object.keys(r.session.listings).length : 1, item: true });
@@ -174,8 +174,7 @@ async function onIngest(request, env) {
     await send(env, chatId, "На присланной странице не нашёл объявлений. Возможно, сайт поменял разметку: напиши разработчику бота.");
     return json({ ok: true, found: 0, total });
   }
-  const extra = `Страниц прислано: ${r.session.pages}, новых объявлений с этой: ${r.added}, после фильтров осталось ${r.kept.length}.`;
-  for (const t of formatResult(r.session.query, r.kept, total, TOP, extra)) await send(env, chatId, t);
+  for (const t of formatResult(r.session.query, r.kept, total, TOP)) await send(env, chatId, t);
   return json({ ok: true, found: r.found, total });
 }
 

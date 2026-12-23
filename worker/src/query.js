@@ -161,13 +161,23 @@ export function rub(v) {
   return v == null ? "—" : `${v.toLocaleString("ru-RU").replace(/\u00a0/g, " ")} ₽`;
 }
 
+export function short(v) {
+  if (v == null) return "…";
+  if (v >= 1e6) return `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0).replace(".", ",")} млн`;
+  return `${Math.round(v / 1000)} тыс`;
+}
+
 export function describe(q) {
   const title = (s) => s.replace(/(^|[\s_-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
   const parts = [`${title(q.brand)} ${title(q.model)}`];
-  if (q.year_from || q.year_to) parts.push(`${q.year_from || "…"}–${q.year_to || "…"} г.`);
-  if (q.price_from || q.price_to) parts.push(`цена ${fmtRubShort(q.price_from)}–${fmtRubShort(q.price_to)}`);
-  if (q.mileage_to) parts.push(`пробег до ${q.mileage_to.toLocaleString("ru-RU").replace(/\u00a0/g, " ")} км`);
+  if (q.year_from && q.year_to) parts.push(q.year_from === q.year_to ? `${q.year_from}` : `${q.year_from}–${q.year_to}`);
+  else if (q.year_from) parts.push(`от ${q.year_from}`);
+  else if (q.year_to) parts.push(`до ${q.year_to}`);
+  if (q.price_from && q.price_to) parts.push(`${short(q.price_from)}–${short(q.price_to)} ₽`);
+  else if (q.price_to) parts.push(`до ${short(q.price_to)} ₽`);
+  else if (q.price_from) parts.push(`от ${short(q.price_from)} ₽`);
+  if (q.mileage_to) parts.push(`до ${short(q.mileage_to)} км`);
   parts.push(REGION_NAMES[q.region] || q.region);
   if (!q.include_damaged) parts.push("без битых");
-  return parts.join(", ");
+  return parts.join(" · ");
 }

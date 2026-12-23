@@ -34,5 +34,5 @@ test("unknown city", () => {
 
 test("describe", () => {
   assert.equal(describe(parseQuery("солярис 2017-2020 до 900к челябинск без битых")),
-    "Hyundai Solaris, 2017–2020 г., цена …–900 000 ₽, Челябинск, без битых");
+    "Hyundai Solaris · 2017–2020 · до 900 тыс ₽ · Челябинск · без битых");
 });

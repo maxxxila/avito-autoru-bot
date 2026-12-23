@@ -1,46 +1,59 @@
-// Тексты сообщений бота.
-import { describe, rub } from "./query.js";
+// Тексты сообщений бота: коротко, одна машина = три строки.
+import { describe, rub, short, REGION_NAMES } from "./query.js";
 
 export const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const km = (v) => `${v.toLocaleString("ru-RU").replace(/\u00a0/g, " ")} км`;
+
+const SUSPICIOUS = 0.4; // на 40% дешевле похожих и больше
 
 function flags(i) {
   const f = [];
+  if (i.discount != null && i.discount >= SUSPICIOUS) f.push("⚠️ подозрительно дёшево");
   if (i.damaged) f.push("битая"); else if (i.damaged === false) f.push("не битая");
   if (i.painted) f.push("крашеная"); else if (i.painted === false) f.push("без окрасов");
-  if (i.discount != null && i.discount >= 0.4) f.push("подозрительно дёшево: спроси про ДТП, документы и залог");
+  if (i.owners) f.push(`владельцев: ${i.owners}`);
   f.push(...(i.notes || []));
-  if (i.checked) f.push("проверено по объявлению");
-  return f.join(", ");
+  return f.join(" · ");
 }
 
 export function dealText(i) {
-  if (i.discount == null) return `мало похожих для сравнения (${i.comps || 0})`;
+  if (i.discount == null) return "мало похожих для сравнения";
   const pct = Math.round(Math.abs(i.discount) * 100);
-  return `на ${pct}% ${i.discount >= 0 ? "дешевле" : "дороже"} похожих (~${rub(i.market_price)}, похожих: ${i.comps})`;
+  if (pct === 0) return `по рынку (~${short(i.market_price)})`;
+  return `${i.discount > 0 ? "−" : "+"}${pct}% к рынку (~${short(i.market_price)})`;
 }
 
-export function formatItem(n, i) {
-  const site = i.source === "avito" ? "Авито" : "Авто.ру";
-  const parts = [String(i.year || "—")];
-  if (i.mileage) parts.push(km(i.mileage));
-  if (i.city) parts.push(i.city);
+// город показываем, только если он не тот, что в поиске
+const stem = (s) => s.toLowerCase().replaceAll("ё", "е").replace(/[аеиоуыьяйю]$/, "");
+function place(i, q) {
+  const raw = i.city_in || (i.city || "").replace(/^в /, "");
+  if (!raw) return "";
+  const here = q && REGION_NAMES[q.region];
+  if (here && q.region !== "rossiya" && raw.toLowerCase().replaceAll("ё", "е").startsWith(stem(here))) return "";
+  return i.city_in || /^в /.test(i.city || "") ? ` · в ${raw}` : ` · ${raw}`;
+}
+
+export function formatItem(n, i, q = null) {
+  const where = place(i, q);
+  const lines = [
+    `${n ? `${n}. ` : ""}<b>${rub(i.price)}</b> · ${esc(dealText(i))}`,
+    `<a href="${esc(i.url)}">${esc(i.title)}</a>${esc(where)}`,
+  ];
   const f = flags(i);
-  return `<b>${n ? n + ". " : ""}${rub(i.price)}</b> · ${esc(dealText(i))}\n${esc(i.title)}\n${esc(parts.join(" · "))}\n`
-    + (f ? `${esc(f)}\n` : "") + `<a href="${esc(i.url)}">${site}</a>`;
+  if (f) lines.push(esc(f));
+  return lines.join("\n");
 }
 
-export function formatResult(q, listings, total, top = 10, extra = "") {
-  let head = `<b>${esc(describe(q))}</b>\nОбъявлений: ${total}. Сверху самые выгодные относительно похожих (тот же год ±2, похожий пробег и коробка).`;
+export function formatResult(q, listings, total, top = 10) {
+  const head = `<b>${esc(describe(q))}</b>\n${total} объявлений, подходят ${listings.length}`;
+  if (!listings.length) return [`${head}\n\nНичего не подошло. Попробуй шире: без года или с бо́льшим бюджетом.`];
+  const body = listings.slice(0, top).map((i, k) => formatItem(k + 1, i, q)).join("\n\n");
+  let tail = "";
   if (listings.slice(0, top).some((i) => i.damaged == null && !i.checked)) {
-    head += "\nСостояние в выдаче видно не всегда: открой объявление и нажми там «В бота», я уточню.";
+    tail = "\n\n<i>Про ДТП в выдаче не всегда пишут. Открой объявление и нажми «Проверить в боте».</i>";
   }
-  if (extra) head += `\n${extra}`;
-  const msgs = [head];
-  if (!listings.length) { msgs.push("Ничего не нашлось. Попробуй шире: без года или с бо́льшей ценой."); return msgs; }
-  const chunk = listings.slice(0, top).map((i, k) => formatItem(k + 1, i));
-  for (let k = 0; k < chunk.length; k += 5) msgs.push(chunk.slice(k, k + 5).join("\n\n"));
-  return msgs;
+  const msg = `${head}\n\n${body}${tail}`;
+  if (msg.length <= 4000) return [msg];
+  return [head, body, tail.trim()].filter(Boolean); // на всякий случай, если не влезло в одно сообщение
 }
 
 export { describe };
