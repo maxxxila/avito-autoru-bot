@@ -10,7 +10,9 @@ function flags(i) {
   if (i.discount != null && i.discount >= SUSPICIOUS) f.push("⚠️ подозрительно дёшево");
   if (i.damaged) f.push("битая"); else if (i.damaged === false) f.push("не битая");
   if (i.painted) f.push("крашеная"); else if (i.painted === false) f.push("без окрасов");
-  if (i.owners) f.push(`владельцев: ${i.owners}`);
+  if (i.taxi === true) f.push("🚕 похоже на такси"); else if (i.taxi === "maybe") f.push("🚕 возможно такси");
+  if (i.repair) f.push("🔧 следы кузовного ремонта");
+  if (i.autoteka) f.push(`Автотека: ${i.autoteka}`);
   f.push(...(i.notes || []));
   return f.join(" · ");
 }

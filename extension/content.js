@@ -19,6 +19,17 @@
       text: (c.innerText || "").slice(0, 1500) };
   }
 
+  // бесплатная сводка Автотеки: ищем самый маленький блок со словом «Автотека» и данными про ДТП/владельцев
+  function autotekaText() {
+    let best = null;
+    for (const el of document.querySelectorAll("section, div, article")) {
+      const t = el.innerText || "";
+      if (t.length < 30 || t.length > 2500 || !/автотек/i.test(t) || !/дтп|владел|такси|ограничен/i.test(t)) continue;
+      if (!best || t.length < best.length) best = t;
+    }
+    return best ? best.slice(0, 2500) : "";
+  }
+
   function avitoItem() {
     const paramsBox = pick(document, '[data-marker="item-view/item-params"]') || pick(document, '[class*="params"]');
     const priceNode = pick(document, '[itemprop="price"][content]') || pick(document, '[data-marker="item-view/item-price"]');
@@ -29,6 +40,7 @@
       params: paramsBox ? [...paramsBox.querySelectorAll("li")].map((li) => li.innerText.trim()).slice(0, 60) : [],
       description: desc ? desc.innerText.slice(0, 6000) : (pick(document, 'meta[property="og:description"]') || {}).content || "",
       ld: [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent).slice(0, 5),
+      autoteka: autotekaText(),
     };
   }
 

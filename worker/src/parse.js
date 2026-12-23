@@ -2,6 +2,7 @@
 // нужные куски: карточки выдачи (html + видимый текст), блоки страницы объявления
 // или JSON с объявлениями Авто.ру. Так разбор укладывается в лимит Cloudflare.
 import { detect } from "./condition.js";
+import { history, autoteka } from "./history.js";
 
 export const AVITO = "https://www.avito.ru";
 export const AUTORU = "https://auto.ru";
@@ -30,12 +31,20 @@ export function mileageFrom(s) {
 }
 const PRICE_RE = /(?<!\d)(\d{1,3}(?:[\s\u00a0\u202f]\d{3})+|\d{4,})\s*₽/;
 
+function addHistory(item, text) {
+  const h = history(text, item.year, item.mileage);
+  item.taxi = h.taxi; item.repair = h.repair;
+  item.notes = [...(item.notes || []), ...h.notes];
+  return item;
+}
+
 function finish(item, extraText = "") {
   item.year = item.year || yearFrom(item.title) || yearFrom(item.params);
   item.mileage = item.mileage ?? mileageFrom(`${item.title} ${item.params}`) ?? mileageFrom(extraText);
-  const c = detect(`${item.title}. ${item.params}. ${item.description}`);
+  const text = `${item.title}. ${item.params}. ${item.description}`;
+  const c = detect(text);
   item.damaged = c.damaged; item.painted = c.painted; item.notes = [...(item.notes || []), ...c.notes];
-  return item;
+  return addHistory(item, text);
 }
 
 export function avitoCard(card) {
@@ -120,6 +129,20 @@ export function avitoItem(url, parts) {
   if ((params["птс"] || "").toLowerCase().includes("дубликат")) notes.push("ПТС дубликат");
   if (item.owners) notes.push(`владельцев по ПТС: ${item.owners}`);
   item.damaged = damaged; item.painted = c.painted; item.notes = notes;
+  addHistory(item, `${description}. ${line}`);
+  // бесплатная сводка Автотеки, если продавец её добавил
+  const at = autoteka(parts.autoteka || "");
+  if (at) {
+    const bits = [];
+    if (at.accidents === 0) bits.push("ДТП не найдено");
+    else if (at.accidents) { bits.push(`ДТП: ${at.accidents}`); item.damaged = true; }
+    if (at.owners) { bits.push(`владельцев: ${at.owners}`); item.owners ||= at.owners; }
+    if (at.taxi === true) { bits.push("работала в такси"); item.taxi = true; }
+    else if (at.taxi === false) { bits.push("не в такси"); if (item.taxi !== true) item.taxi = false; }
+    if (at.restrictions === true) bits.push("есть ограничения");
+    else if (at.restrictions === false) bits.push("без ограничений");
+    item.autoteka = bits.join(", ");
+  }
   return item;
 }
 
