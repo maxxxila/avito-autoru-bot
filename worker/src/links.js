@@ -1,5 +1,5 @@
 // Ссылки на выдачу и обратный разбор адреса страницы, которую прислало расширение.
-import { REGIONS, emptyQuery } from "./query.js";
+import { REGION_NAMES, REGIONS, emptyQuery } from "./query.js";
 import { AVITO, AUTORU, ITEM_URL } from "./parse.js";
 
 const qs = (o) => Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
@@ -54,7 +54,20 @@ export function queryFromUrl(url) {
   return { site, q, had };
 }
 
+// «Екатеринбурге» — это Екатеринбург? Сравниваем по основе слова, без падежного окончания.
+const stem = (s) => s.toLowerCase().replaceAll("ё", "е").replace(/[аеиоуыьяйю]$/, "");
+export function otherCity(item, q) {
+  if (!item.city_in || !q.region || q.region === "rossiya") return false;
+  const here = REGION_NAMES[q.region];
+  if (!here || q.region.includes("oblast")) return false;
+  const loc = item.city_in.toLowerCase().replaceAll("ё", "е");
+  if (loc.startsWith(stem(here))) return false;
+  // выкидываем только если это другой известный нам город; посёлки рядом оставляем
+  return Object.values(REGION_NAMES).some((n) => n !== here && loc.startsWith(stem(n)) && stem(n).length >= 4);
+}
+
 export function keep(item, q) {
+  if (otherCity(item, q)) return false;
   if (q.year_from && item.year && item.year < q.year_from) return false;
   if (q.year_to && item.year && item.year > q.year_to) return false;
   if (q.mileage_to && item.mileage && item.mileage > q.mileage_to) return false;

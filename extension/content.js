@@ -1,5 +1,6 @@
 // Кнопка «В бота». Читает только страницу, которую ты открыл сам, и только по нажатию.
-// Ничего не листает и не открывает в фоне.
+// Ничего не листает и не открывает в фоне. Кнопка «Следующая страница» открывает её во вкладке
+// по твоему нажатию и сразу отправляет в бота.
 (function () {
   const isAvito = /(^|\.)avito\.ru$/.test(location.hostname) && /\/avtomobili/.test(location.pathname);
   const isAutoru = location.hostname === "auto.ru" && /\/cars\//.test(location.pathname);
@@ -60,18 +61,51 @@
   label();
   setInterval(() => { if (!btn.disabled) label(); }, 3000);
 
-  btn.addEventListener("click", () => {
+  // следующая страница выдачи Авито: ?p=2, ?p=3…
+  function nextUrl() {
+    const u = new URL(location.href);
+    const p = parseInt(u.searchParams.get("p") || "1", 10);
+    u.searchParams.set("p", String(p + 1));
+    u.hash = "carscan-next";
+    return u.toString();
+  }
+  const next = document.createElement("button");
+  Object.assign(next.style, {
+    position: "fixed", right: "20px", bottom: "76px", zIndex: 2147483647, display: "none",
+    padding: "10px 16px", borderRadius: "24px", border: "2px solid #229ED9", cursor: "pointer",
+    background: "#fff", color: "#229ED9", font: "600 14px system-ui, sans-serif",
+    boxShadow: "0 4px 14px rgba(0,0,0,.15)",
+  });
+  next.textContent = "Следующая страница →";
+  next.addEventListener("click", () => { location.href = nextUrl(); });
+  if (isAvito && !isItem) document.body.appendChild(next);
+
+  function send() {
     btn.disabled = true;
     btn.textContent = "Отправляю…";
     chrome.storage.sync.get({ botUrl: "" }, ({ botUrl }) => {
       const local = botUrl.startsWith("http://127.0.0.1");
       chrome.runtime.sendMessage({ type: "carscan-send", payload: payload(local) }, (res) => {
         btn.disabled = false;
-        if (res && res.ok) btn.textContent = res.item ? "Готово, ответ в Telegram" : `Готово: ${res.found} на странице, всего ${res.total}`;
+        if (res && res.ok) {
+          btn.textContent = res.item ? "Готово, ответ в Telegram" : `Готово: ${res.found} на странице, всего ${res.total}`;
+          if (isAvito && !isItem && res.found) next.style.display = "block";
+        }
         else btn.textContent = (res && res.error) || "Не получилось";
         setTimeout(label, 6000);
       });
     });
-  });
+  }
+  btn.addEventListener("click", send);
   document.body.appendChild(btn);
+
+  // пришли сюда кнопкой «Следующая страница»: ждём, пока прогрузятся объявления, и отправляем
+  if (location.hash === "#carscan-next" && isAvito && !isItem) {
+    history.replaceState(null, "", location.href.split("#")[0]);
+    let tries = 0;
+    const wait = setInterval(() => {
+      tries += 1;
+      if (countCards() || tries > 20) { clearInterval(wait); if (countCards()) send(); }
+    }, 500);
+  }
 })();

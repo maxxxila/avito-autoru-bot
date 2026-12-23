@@ -8,6 +8,7 @@ function flags(i) {
   const f = [];
   if (i.damaged) f.push("битая"); else if (i.damaged === false) f.push("не битая");
   if (i.painted) f.push("крашеная"); else if (i.painted === false) f.push("без окрасов");
+  if (i.discount != null && i.discount >= 0.4) f.push("подозрительно дёшево: спроси про ДТП, документы и залог");
   f.push(...(i.notes || []));
   if (i.checked) f.push("проверено по объявлению");
   return f.join(", ");

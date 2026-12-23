@@ -60,12 +60,16 @@ export function avitoCard(card) {
   const params = prm ? text(prm[1]) : "";
   const dTag = tagWith(html, 'itemprop="description"');
   const description = attr(dTag, "content") || seen.replace(title, " ");
-  const city = (/data-marker="item-address"[^>]*>(?:\s*<[^>]+>)*\s*([^<]+)/.exec(html) || [])[1]?.trim() || null;
+  let city = (/data-marker="item-address"[^>]*>(?:\s*<[^>]+>)*\s*([^<]+)/.exec(html) || [])[1]?.trim() || null;
+  // в title Авито дописывает «…, с пробегом, цена 239 000 руб. - Автомобили в Екатеринбурге»
+  const where = /\s+-\s+Автомобили\s+в\s+(.+)$/i.exec(title);
+  const cityIn = where ? where[1].trim() : null; // город в предложном падеже: «Екатеринбурге»
+  title = title.replace(/\s+-\s+Автомобили\s+в\s+.+$/i, "").replace(/,?\s*с пробегом.*$/i, "").replace(/,?\s*цена\s[\d\s\u00a0]+руб\.?$/i, "").trim();
   const idm = /_(\d{6,})(?:[/?#"]|$)/.exec(href || "");
   const id = idm ? idm[1] : (attr(html.slice(0, 400), "data-item-id") || href);
   if (!title || !href) return null;
   return finish({ source: "avito", id: String(id), url: href.startsWith("http") ? href.split("?")[0] : AVITO + href.split("?")[0],
-    title, price, city, description, params, notes: [] }, seen);
+    title, price, city: city || (cityIn ? `в ${cityIn}` : null), city_in: cityIn, description, params, notes: [] }, seen);
 }
 
 export function avitoSearch(cards) {

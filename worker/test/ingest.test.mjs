@@ -52,3 +52,19 @@ test("ответ «нет» про битые держится, даже есл�
   const other = ingest([], { url: "https://www.avito.ru/chelyabinsk/avtomobili/kia/rio", cards: page1 }, q);
   assert.equal(other.session.query.include_damaged, true);
 });
+
+test("чужой город из выдачи отсеивается, заголовок чистится, слишком дешёвые помечаются", async () => {
+  const { avitoCard } = await import("../src/parse.js");
+  const { formatItem } = await import("../src/format.js");
+  const mk = (id, city) => ({ html: `<div data-marker="item"><a data-marker="item-title" href="/x/avtomobili/hyundai_solaris_${id}" title="Hyundai Solaris 1.4 MT, 2014, 187 000 км, с пробегом, цена 239 000 руб. - Автомобили в ${city}">t</a><meta itemprop="price" content="239000"></div>`, text: "" });
+  const ekb = avitoCard(mk(41000001, "Екатеринбурге"));
+  assert.equal(ekb.title, "Hyundai Solaris 1.4 MT, 2014, 187 000 км");
+  assert.equal(ekb.city, "в Екатеринбурге");
+  const q = parseQuery("hyundai solaris челябинск");
+  const { keep } = await import("../src/links.js");
+  assert.equal(keep(ekb, q), false);
+  assert.equal(keep(avitoCard(mk(41000002, "Челябинске")), q), true);
+  assert.equal(keep(avitoCard(mk(41000003, "Копейске")), q), true);
+  assert.equal(keep(ekb, parseQuery("hyundai solaris")), true);
+  assert.match(formatItem(1, { ...ekb, discount: 0.63, market_price: 649000, comps: 7 }), /подозрительно дёшево/);
+});
