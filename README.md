@@ -11,6 +11,8 @@
 
 - Settings → Build: Root directory `worker`, Deploy command `npx wrangler deploy`.
 - Settings → Variables and Secrets: секрет `BOT_TOKEN` (токен бота). Тип Secret, не Text.
+- GitHub → Settings → Applications → Cloudflare Workers and Pages: в Repository access должен быть
+  выбран avito-autoru-bot. Без этого Cloudflare пишет «disconnected from your Git account» и пуши не выкатываются.
 
 После деплоя открой адрес бота (`https://avito-autoru-bot.<поддомен>.workers.dev`) в браузере: бот сам поставит
 вебхук Telegram, описание и меню и покажет «бот работает». Это нужно только после первого деплоя:
