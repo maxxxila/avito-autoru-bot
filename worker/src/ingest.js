@@ -23,6 +23,13 @@ export function ingest(sessions, body, last = null) {
   if (!parsed) return { error: "Это не страница выдачи машин на Авито или Авто.ру. Открой выдачу по марке и модели." };
   const { site, q } = parsed;
   let { had } = parsed;
+  // модель на Авито называется не так, как у нас (gle-klass вместо gle), или выдача по тексту:
+  // если марка та же, считаем это тем же поиском, что последний в боте
+  if (last && site === "avito" && (!q.brand || q.brand === last.brand)
+      && (!q.model || q.model === last.model || q.model.split(/[-_]/)[0] === last.model.split(/[-_]/)[0])) {
+    q.brand = last.brand; q.model = last.model;
+  }
+  if (!q.brand || !q.model) return { error: "Не понял, какая это модель. Начни поиск в боте: /new" };
   // Авито теряет фильтры из адреса, когда листаешь страницы или меняешь сортировку:
   // тогда берём фильтры последнего поиска в боте по той же модели
   if (!had && last && last.brand === q.brand && last.model === q.model) {

@@ -47,7 +47,7 @@ test("Mercedes: только марка, классы, адреса сайтов
   assert.equal(q.model, "e-klass");
   assert.equal(describe(q), "Mercedes-Benz E-класс · до 3 млн ₽ · Москва");
   const l = searchLinks(q);
-  assert.match(l.avito, /avtomobili\/mercedes-benz\/e-klass\?/);
+  assert.match(decodeURIComponent(l.avito), /avtomobili\?q=Mercedes-Benz E-класс/);
   assert.match(l.autoru, /cars\/mercedes\/e_klasse\/used/);
   assert.equal(queryFromUrl("https://www.avito.ru/moskva/avtomobili/mercedes-benz/e-klass?p=2").q.brand, "mercedes");
   assert.equal(start("прадо").q.brand, "toyota");

@@ -79,8 +79,21 @@ export const POPULAR = {
 // на сайтах марки и модели называются по-разному
 export const AVITO_BRAND = { mercedes: "mercedes-benz", vaz: "vaz_lada", land_rover: "land_rover" };
 export const AUTORU_BRAND = { vaz: "vaz", land_rover: "land_rover" };
-export function autoruModel(m) {
+export function autoruModel(m, brand = "") {
+  if (brand === "mercedes" && /^gl[a-z]?$|^cl[a-z]?$/.test(m)) return `${m}_klasse`; // gle -> gle_klasse
   return m.replace(/^([a-z]+)-klass$/, "$1_klasse").replace(/^(\d)_seriya$/, "$1er");
+}
+// Адрес модели на Авито мы знаем только для простых моделей; для остальных ищем текстом
+export function avitoNeedsText(q) {
+  return ["mercedes", "bmw", "land_rover", "porsche"].includes(q.brand) || /[-_]/.test(q.model);
+}
+export function humanModel(q) {
+  const pop = (POPULAR[q.brand] || []).find(([k]) => k === q.model)?.[1];
+  if (pop) return pop;
+  return q.model.length <= 4 ? q.model.toUpperCase() : q.model.replace(/[_-]/g, " ");
+}
+export function humanBrand(b) {
+  return BRAND_NAMES[b] || b.replace(/(^|_)([a-z])/g, (m, a, c) => (a ? " " : "") + c.toUpperCase());
 }
 export const MODEL_ALIASES = {
   "солярис": "solaris", "крета": "creta", "туксон": "tucson", "элантра": "elantra", "рио": "rio", "сид": "ceed",

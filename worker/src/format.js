@@ -43,7 +43,7 @@ export function formatItem(n, i, q = null) {
   return lines.join("\n");
 }
 
-const WHY = { price: "не в бюджете", mileage: "пробег больше", year: "не те годы", damaged: "битые", city: "другой город" };
+const WHY = { price: "не в бюджете", mileage: "пробег больше", year: "не те годы", damaged: "битые", city: "другой город", model: "другая модель" };
 
 export function formatResult(q, listings, total, top = 10, rejected = {}, pages = 1) {
   const head = `<b>${esc(describe(q))}</b>\nСтраниц ${pages}, объявлений ${total}, подходят ${listings.length}`;
