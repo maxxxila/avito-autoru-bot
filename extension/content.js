@@ -49,7 +49,7 @@
   btn.id = "carscan-send";
   Object.assign(btn.style, {
     position: "fixed", right: "20px", bottom: "20px", zIndex: 2147483647,
-    padding: "12px 18px", borderRadius: "24px", border: "none", cursor: "pointer",
+    width: "220px", padding: "12px 0", borderRadius: "24px", border: "none", cursor: "pointer", textAlign: "center",
     background: "#229ED9", color: "#fff", font: "600 15px system-ui, sans-serif",
     boxShadow: "0 4px 14px rgba(0,0,0,.25)",
   });
@@ -66,18 +66,21 @@
     const u = new URL(location.href);
     const p = parseInt(u.searchParams.get("p") || "1", 10);
     u.searchParams.set("p", String(p + 1));
-    u.hash = "carscan-next";
+    u.hash = "";
     return u.toString();
   }
   const next = document.createElement("button");
   Object.assign(next.style, {
-    position: "fixed", right: "20px", bottom: "76px", zIndex: 2147483647, display: "none",
-    padding: "10px 16px", borderRadius: "24px", border: "2px solid #229ED9", cursor: "pointer",
+    position: "fixed", right: "20px", bottom: "74px", zIndex: 2147483647, display: "none",
+    width: "220px", padding: "10px 0", borderRadius: "24px", border: "2px solid #229ED9", cursor: "pointer", textAlign: "center",
     background: "#fff", color: "#229ED9", font: "600 14px system-ui, sans-serif",
     boxShadow: "0 4px 14px rgba(0,0,0,.15)",
   });
   next.textContent = "Следующая страница →";
-  next.addEventListener("click", () => { location.href = nextUrl(); });
+  next.addEventListener("click", () => {
+    try { sessionStorage.setItem("carscan-next", String(Date.now())); } catch { /* приватный режим */ }
+    location.href = nextUrl();
+  });
   if (isAvito && !isItem) document.body.appendChild(next);
 
   function send() {
@@ -102,8 +105,9 @@
   document.body.appendChild(btn);
 
   // пришли сюда кнопкой «Следующая страница»: ждём, пока прогрузятся объявления, и отправляем
-  if (location.hash === "#carscan-next" && isAvito && !isItem) {
-    history.replaceState(null, "", location.href.split("#")[0]);
+  let pending = 0;
+  try { pending = +sessionStorage.getItem("carscan-next") || 0; sessionStorage.removeItem("carscan-next"); } catch { /* нет доступа */ }
+  if (isAvito && !isItem && pending && Date.now() - pending < 60000) {
     let tries = 0;
     const wait = setInterval(() => {
       tries += 1;
