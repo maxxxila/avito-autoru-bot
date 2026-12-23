@@ -35,10 +35,47 @@ async function tg(env, method, payload) {
 const send = (env, chatId, text, extra = {}) =>
   tg(env, "sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
 
-function allowed(env, user) {
-  const list = (env.ALLOWED_USER_IDS || "").split(/[\s,;]+/).filter(Boolean);
-  if (!list.length) return true;
-  return list.includes(String(user.id)) || (user.username && list.map((x) => x.replace(/^@/, "").toLowerCase()).includes(user.username.toLowerCase()));
+// Доступ. Если задан ADMIN_ID, бот закрыт: пускает админа, людей из списка /allow и из ALLOWED_USER_IDS.
+// Без ADMIN_ID и с пустым ALLOWED_USER_IDS бот открыт для всех.
+const isAdmin = (env, id) => !!env.ADMIN_ID && String(env.ADMIN_ID) === String(id);
+async function allowed(env, user) {
+  const list = (env.ALLOWED_USER_IDS || "").split(/[\s,;]+/).filter(Boolean).map((x) => x.replace(/^@/, "").toLowerCase());
+  const uname = (user.username || "").toLowerCase();
+  if (!env.ADMIN_ID && !list.length) return true;
+  if (isAdmin(env, user.id)) return true;
+  if (list.includes(String(user.id)) || (uname && list.includes(uname))) return true;
+  return env.ADMIN_ID ? store(env).isAllowed(user.user_id ?? user.id, uname || null) : false;
+}
+
+const fullName = (u) => [u.first_name, u.last_name].filter(Boolean).join(" ") || (u.username ? `@${u.username}` : String(u.id));
+
+async function denyAccess(env, user, chatId) {
+  await send(env, chatId, `Бот закрыт. Отправь свой id владельцу бота, чтобы он тебя добавил:\n<code>${user.id}</code>`);
+  if (env.ADMIN_ID && (await store(env).firstAsk(user.id))) {
+    await send(env, env.ADMIN_ID, `Просит доступ: <b>${esc(fullName(user))}</b>${user.username ? ` (@${esc(user.username)})` : ""}\nДобавить: <code>/allow ${user.id}</code>`);
+  }
+}
+
+async function adminCommand(env, st, chatId, cmd, arg) {
+  const entry = (arg || "").trim().replace(/^@/, "").toLowerCase();
+  if (cmd === "/users") {
+    const rows = await st.allowList();
+    if (!rows.length) return send(env, chatId, "В списке пока никого. Добавить: <code>/allow id</code> или <code>/allow @username</code>");
+    return send(env, chatId, "<b>Доступ есть у:</b>\n" + rows.map((r) =>
+      `• ${esc(r.name || (r.username ? "@" + r.username : r.entry))}${r.username && r.name ? ` (@${esc(r.username)})` : ""} · <code>${esc(r.entry)}</code>`).join("\n")
+      + "\n\nУбрать: <code>/deny id</code>");
+  }
+  if (!entry || !/^(\d{3,15}|[a-z0-9_]{4,32})$/.test(entry)) {
+    return send(env, chatId, `Напиши так: <code>${cmd} 123456789</code> или <code>${cmd} @username</code>`);
+  }
+  if (cmd === "/allow") {
+    await st.allowAdd(entry);
+    // в личке id чата равен id человека: если он уже писал боту, сообщим ему сам
+    if (/^\d+$/.test(entry)) await send(env, entry, "Доступ открыт 🎉 Жми /start");
+    return send(env, chatId, `Добавил <code>${esc(entry)}</code>. Теперь ему можно в бота.`);
+  }
+  await st.allowRemove(entry);
+  return send(env, chatId, `Убрал <code>${esc(entry)}</code>. Его ключ для расширения больше не работает.`);
 }
 
 function keyboard(field) {
@@ -82,15 +119,19 @@ async function finish(env, st, userId, chatId, q) {
 async function onMessage(env, msg, origin) {
   const user = msg.from; const chatId = msg.chat.id; const text = (msg.text || "").trim();
   if (!user || !text) return;
-  if (!allowed(env, user)) return send(env, chatId, `Нет доступа. Твой id: ${user.id}`);
   const st = store(env);
-  await st.touchUser(user.id, chatId);
   const cmd = text.startsWith("/") ? text.split(/[\s@]/)[0].toLowerCase() : null;
+  if (cmd === "/id") return send(env, chatId, `Твой Telegram id: <code>${user.id}</code>`);
+  if (!(await allowed(env, user))) return denyAccess(env, user, chatId);
+  await st.touchUser(user.id, chatId, user.username || null, fullName(user));
+  if (["/allow", "/deny", "/users"].includes(cmd)) {
+    if (!isAdmin(env, user.id)) return send(env, chatId, "Это команда владельца бота.");
+    return adminCommand(env, st, chatId, cmd, text.split(/\s+/)[1]);
+  }
   if (cmd === "/start" || cmd === "/help") {
     await st.setDialog(user.id, null);
     return send(env, chatId, texts.WELCOME);
   }
-  if (cmd === "/id") return send(env, chatId, `Твой Telegram id: <code>${user.id}</code>`);
   if (cmd === "/key" || cmd === "/newkey") {
     const key = cmd === "/newkey" ? await st.resetKey(user.id) : await st.ensureKey(user.id);
     return send(env, chatId, "Ключ для расширения:\n"
@@ -134,7 +175,7 @@ async function onMessage(env, msg, origin) {
 async function onCallback(env, cb) {
   const user = cb.from; const chatId = cb.message?.chat?.id;
   await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
-  if (!chatId || !allowed(env, user)) return;
+  if (!chatId || !(await allowed(env, user))) return;
   const st = store(env);
   const u = await st.getUser(user.id);
   const state = u?.dialog;
@@ -170,6 +211,7 @@ async function onIngest(request, env) {
   const st = store(env);
   const user = await st.userByKey(request.headers.get("X-Carscan-Key") || "");
   if (!user) return json({ ok: false, error: "Неверный ключ. Возьми ключ у бота командой /key" }, 401);
+  if (!(await allowed(env, { id: user.user_id, username: user.username }))) return json({ ok: false, error: "Нет доступа к боту" }, 403);
   const raw = await request.text();
   if (raw.length > MAX_BODY) return json({ ok: false, error: "Слишком большая страница" }, 413);
   let body;

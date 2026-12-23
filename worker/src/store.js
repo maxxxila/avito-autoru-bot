@@ -16,6 +16,10 @@ export class Store extends DurableObject {
     this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
     // сообщение с подборкой, которое бот обновляет при каждой новой странице
     try { this.sql.exec("ALTER TABLE sessions ADD COLUMN msg INTEGER"); } catch { /* колонка уже есть */ }
+    try { this.sql.exec("ALTER TABLE users ADD COLUMN username TEXT"); } catch { /* уже есть */ }
+    try { this.sql.exec("ALTER TABLE users ADD COLUMN name TEXT"); } catch { /* уже есть */ }
+    // список доступа: id или имя пользователя без @, в нижнем регистре
+    this.sql.exec("CREATE TABLE IF NOT EXISTS allow (entry TEXT PRIMARY KEY, added INTEGER)");
   }
 
   // true, если этот вызов «забрал» настройку для данной версии (чтобы не ставить вебхук дважды)
@@ -44,9 +48,48 @@ export class Store extends DurableObject {
     return row ? { ...row, dialog: row.dialog ? JSON.parse(row.dialog) : null } : null;
   }
 
-  touchUser(userId, chatId) {
-    this.sql.exec(`INSERT INTO users (user_id, chat_id, updated) VALUES (?, ?, ?)
-      ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, updated = excluded.updated`, userId, chatId, Date.now());
+  touchUser(userId, chatId, username = null, name = null) {
+    this.sql.exec(`INSERT INTO users (user_id, chat_id, updated, username, name) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, updated = excluded.updated,
+      username = excluded.username, name = excluded.name`, userId, chatId, Date.now(), username ? username.toLowerCase() : null, name);
+  }
+
+  isAllowed(userId, username) {
+    const keys = [String(userId), ...(username ? [username.toLowerCase()] : [])];
+    return keys.some((k) => this.sql.exec("SELECT 1 FROM allow WHERE entry = ?", k).toArray().length > 0);
+  }
+
+  allowAdd(entry) {
+    this.sql.exec("INSERT INTO allow (entry, added) VALUES (?, ?) ON CONFLICT(entry) DO NOTHING", entry, Date.now());
+  }
+
+  // убираем доступ и гасим ключ, чтобы расширение тоже перестало работать
+  allowRemove(entry) {
+    this.sql.exec("DELETE FROM allow WHERE entry = ?", entry);
+    const u = /^\d+$/.test(entry)
+      ? this.sql.exec("SELECT user_id FROM users WHERE user_id = ?", +entry).toArray()[0]
+      : this.sql.exec("SELECT user_id FROM users WHERE username = ?", entry).toArray()[0];
+    if (u) {
+      this.sql.exec("DELETE FROM allow WHERE entry = ?", String(u.user_id));
+      this.sql.exec("UPDATE users SET api_key = NULL WHERE user_id = ?", u.user_id);
+    }
+  }
+
+  allowList() {
+    const rows = this.sql.exec("SELECT entry FROM allow ORDER BY added").toArray();
+    return rows.map(({ entry }) => {
+      const u = /^\d+$/.test(entry) ? this.sql.exec("SELECT username, name FROM users WHERE user_id = ?", +entry).toArray()[0]
+        : this.sql.exec("SELECT user_id, name FROM users WHERE username = ?", entry).toArray()[0];
+      return { entry, ...(u || {}) };
+    });
+  }
+
+  // один раз сообщаем админу о новом человеке
+  firstAsk(userId) {
+    const k = `asked:${userId}`;
+    if (this.sql.exec("SELECT 1 FROM meta WHERE k = ?", k).toArray().length) return false;
+    this.sql.exec("INSERT INTO meta (k, v) VALUES (?, '1')", k);
+    return true;
   }
 
   setDialog(userId, dialog) {
@@ -69,7 +112,7 @@ export class Store extends DurableObject {
 
   userByKey(key) {
     if (!key || key.length < 16) return null;
-    return this.sql.exec("SELECT user_id, chat_id FROM users WHERE api_key = ?", key).toArray()[0] || null;
+    return this.sql.exec("SELECT user_id, chat_id, username FROM users WHERE api_key = ?", key).toArray()[0] || null;
   }
 
   // последний поиск, который бот выдал ссылкой: его фильтры применяются, если сайт потерял их из адреса
