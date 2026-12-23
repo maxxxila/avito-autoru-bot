@@ -1,5 +1,5 @@
 // Ссылки на выдачу и обратный разбор адреса страницы, которую прислало расширение.
-import { REGION_NAMES, REGIONS, emptyQuery } from "./query.js";
+import { REGION_NAMES, REGIONS, emptyQuery, AVITO_BRAND, AUTORU_BRAND, autoruModel } from "./query.js";
 import { AVITO, AUTORU, ITEM_URL } from "./parse.js";
 
 const qs = (o) => Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
@@ -15,8 +15,8 @@ export function searchLinks(q) {
   const auQs = qs({ year_from: q.year_from, year_to: q.year_to, price_from: q.price_from, price_to: q.price_to,
     km_age_to: q.mileage_to, damage_group: q.include_damaged ? "ANY" : "NOT_BEATEN", customs_state_group: "DOESNT_MATTER", sort: "cr_date-desc" });
   return {
-    avito: `${AVITO}/${av}/avtomobili/${q.brand}/${q.model}?${avQs}#${frag}`,
-    autoru: `${AUTORU}/${au}/cars/${q.brand}/${q.model}/used/?${auQs}#${frag}`,
+    avito: `${AVITO}/${av}/avtomobili/${AVITO_BRAND[q.brand] || q.brand}/${q.model}?${avQs}#${frag}`,
+    autoru: `${AUTORU}/${au}/cars/${AUTORU_BRAND[q.brand] || q.brand}/${autoruModel(q.model)}/used/?${auQs}#${frag}`,
   };
 }
 
@@ -35,10 +35,13 @@ export function queryFromUrl(url) {
   let site;
   if (host.endsWith("avito.ru") && parts.length >= 4 && parts[1] === "avtomobili") {
     site = "avito"; q.region = BY_AVITO[parts[0]] || parts[0];
-    q.brand = parts[2].toLowerCase(); q.model = parts[3].split("-AS")[0].toLowerCase();
+    const b = parts[2].toLowerCase();
+    q.brand = Object.keys(AVITO_BRAND).find((k) => AVITO_BRAND[k] === b) || b;
+    q.model = parts[3].split("-AS")[0].toLowerCase();
   } else if (host.endsWith("auto.ru") && parts.length >= 4 && parts[1] === "cars" && !["used", "all", "new"].includes(parts[3])) {
     site = "autoru"; q.region = BY_AUTORU[parts[0]] || parts[0];
-    q.brand = parts[2].toLowerCase(); q.model = parts[3].toLowerCase();
+    q.brand = parts[2].toLowerCase();
+    q.model = parts[3].toLowerCase().replace(/^([a-z]+)_klasse$/, "$1-klass").replace(/^(\d)er$/, "$1_seriya");
   } else return null;
   const frag = new URLSearchParams(u.hash.slice(1));
   const had = frag.has("carscan");

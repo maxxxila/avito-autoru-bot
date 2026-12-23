@@ -1,5 +1,5 @@
 // Короткий диалог: бот спрашивает только то, чего не было в первом сообщении.
-import { parseQuery, QueryError, emptyQuery, REGION_NAMES, rub } from "./query.js";
+import { parseQuery, QueryError, emptyQuery, REGION_NAMES, rub, BRAND_NAMES, POPULAR } from "./query.js";
 
 // Вопрос и подсказка. Подсказка серым курсивом под вопросом, без скобок.
 export const ASK = {
@@ -27,7 +27,7 @@ export function missingFields(q, given) {
 
 export function start(text) {
   try { return { q: parseQuery(text), err: null }; } catch (e) {
-    if (e instanceof QueryError) return { q: null, err: e.message };
+    if (e instanceof QueryError) return { q: null, err: e.message, brand: e.brand };
     throw e;
   }
 }
@@ -94,3 +94,13 @@ export function answerLabel(q, field) {
 export function questionTitle(field) {
   return ASK[field][0];
 }
+
+// «Mercedes» без модели: спрашиваем модель, популярные — кнопками
+export function brandName(b) { return BRAND_NAMES[b] || b.replace(/(^|[_-])([a-z])/g, (m, a, c) => (a ? " " : "") + c.toUpperCase()); }
+export function modelQuestion(brand) {
+  const pop = POPULAR[brand] || [];
+  const hint = pop.length ? "выбери или напиши свою" : "например: " + (brand === "mercedes" ? "e класс" : "camry");
+  return { text: `<b>Какая модель ${brandName(brand)}?</b>\n<i>${hint}</i>`,
+    keyboard: pop.length ? { inline_keyboard: chunk(pop.map(([k, t]) => ({ text: t, callback_data: `model:${k}` })), 3) } : undefined };
+}
+function chunk(a, n) { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out; }

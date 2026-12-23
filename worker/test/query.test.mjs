@@ -36,3 +36,20 @@ test("describe", () => {
   assert.equal(describe(parseQuery("солярис 2017-2020 до 900к челябинск без битых")),
     "Hyundai Solaris · 2017–2020 · до 900 тыс ₽ · Челябинск · без битых");
 });
+
+test("Mercedes: только марка, классы, адреса сайтов", async () => {
+  const { start, modelQuestion } = await import("../src/dialog.js");
+  const { searchLinks, queryFromUrl } = await import("../src/links.js");
+  const r = start("Mercedes");
+  assert.equal(r.brand, "mercedes");
+  assert.match(modelQuestion("mercedes").text, /Какая модель Mercedes-Benz/);
+  const q = start("мерс е-класс до 3 млн москва").q;
+  assert.equal(q.model, "e-klass");
+  assert.equal(describe(q), "Mercedes-Benz E-класс · до 3 млн ₽ · Москва");
+  const l = searchLinks(q);
+  assert.match(l.avito, /avtomobili\/mercedes-benz\/e-klass\?/);
+  assert.match(l.autoru, /cars\/mercedes\/e_klasse\/used/);
+  assert.equal(queryFromUrl("https://www.avito.ru/moskva/avtomobili/mercedes-benz/e-klass?p=2").q.brand, "mercedes");
+  assert.equal(start("прадо").q.brand, "toyota");
+  assert.match(searchLinks(start("бмв 5 серия").q).autoru, /bmw\/5er\//);
+});

@@ -112,10 +112,21 @@ async function onMessage(env, msg, origin) {
     state.given = [...(state.given || []), state.field];
     return askNext(env, st, user.id, chatId, state);
   }
-  const { q, err } = dialog.start(text);
+  const prefix = state?.field === "model" && state.brand ? `${state.brand} ` : "";
+  const { q, err, brand } = dialog.start(prefix + text);
+  if (err && brand) {
+    const mq = dialog.modelQuestion(brand);
+    const sent = await send(env, chatId, mq.text, mq.keyboard ? { reply_markup: mq.keyboard } : {});
+    await st.setDialog(user.id, { field: "model", brand, given: [], msg: sent?.result?.message_id ?? null });
+    return sent;
+  }
   if (err) {
     await st.setDialog(user.id, { field: "model", given: [] });
     return send(env, chatId, esc(err));
+  }
+  if (prefix && state.msg) {
+    await tg(env, "editMessageText", { chat_id: chatId, message_id: state.msg, parse_mode: "HTML",
+      text: `Модель? → <b>${esc(describe(q).split(" · ")[0])}</b>`, reply_markup: { inline_keyboard: [] } });
   }
   return askNext(env, st, user.id, chatId, { q, given: [] });
 }
@@ -127,6 +138,14 @@ async function onCallback(env, cb) {
   const st = store(env);
   const u = await st.getUser(user.id);
   const state = u?.dialog;
+  // кнопка с моделью после «Mercedes»
+  if (cb.data.startsWith("model:") && state?.field === "model" && state.brand && state.msg === cb.message.message_id) {
+    const { q } = dialog.start(`${state.brand} ${cb.data.slice(6)}`);
+    if (!q) return;
+    await tg(env, "editMessageText", { chat_id: chatId, message_id: state.msg, parse_mode: "HTML",
+      text: `Модель? → <b>${esc(describe(q).split(" · ")[0])}</b>`, reply_markup: { inline_keyboard: [] } });
+    return askNext(env, st, user.id, chatId, { q, given: [] });
+  }
   // кнопка от старого вопроса: просто убираем её
   if (!state?.q || !state.field || (state.msg && state.msg !== cb.message.message_id)) {
     return tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
