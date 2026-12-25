@@ -30,10 +30,11 @@ export function ingest(sessions, body, last = null) {
     q.brand = last.brand; q.model = last.model;
   }
   if (!q.brand || !q.model) return { error: "Не понял, какая это модель. Начни поиск в боте: /new" };
-  // Авито теряет фильтры из адреса, когда листаешь страницы или меняешь сортировку:
-  // тогда берём фильтры последнего поиска в боте по той же модели
-  if (!had && last && last.brand === q.brand && last.model === q.model) {
-    for (const k of ["year_from", "year_to", "mileage_to", "price_from", "price_to"]) if (q[k] == null) q[k] = last[k] ?? null;
+  // Главное — последний поиск в боте по той же модели. Адрес страницы может быть старым
+  // (вкладка открыта с прошлого поиска) или без фильтров (Авито теряет их при листании),
+  // поэтому фильтры из адреса берём, только если такого поиска в боте нет.
+  if (last && last.brand === q.brand && last.model === q.model) {
+    for (const k of ["year_from", "year_to", "mileage_to", "price_from", "price_to"]) q[k] = last[k] ?? null;
     q.include_damaged = last.include_damaged !== false;
     had = true;
   }

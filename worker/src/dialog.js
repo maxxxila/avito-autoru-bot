@@ -1,5 +1,5 @@
 // Короткий диалог: бот спрашивает только то, чего не было в первом сообщении.
-import { parseQuery, QueryError, emptyQuery, REGION_NAMES, rub, BRAND_NAMES, POPULAR } from "./query.js";
+import { parseQuery, QueryError, emptyQuery, REGION_NAMES, REGION_ALIASES, REGIONS, rub, BRAND_NAMES, POPULAR } from "./query.js";
 
 // Вопрос и подсказка. Подсказка серым курсивом под вопросом, без скобок.
 export const ASK = {
@@ -32,13 +32,37 @@ export function start(text) {
   }
 }
 
+// опечатки и латиница в городе: «челябинк», «Chelyabinsk»
+function dist(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+export function guessRegion(text) {
+  const w = text.toLowerCase().replaceAll("ё", "е").replace(/[^a-zа-я -]+/g, " ").trim().replace(/^(г|город|в)\s+/, "");
+  if (w.length < 4) return null;
+  const names = [...Object.entries(REGION_ALIASES), ...Object.keys(REGIONS).map((k) => [k.replace(/[_-]/g, " "), k]),
+    ...Object.keys(REGIONS).map((k) => [k, k])];
+  let best = null, bd = 99;
+  for (const [name, key] of names) {
+    if (name.length < 4) continue;
+    const dd = dist(w, name);
+    if (dd < bd) { bd = dd; best = key; }
+  }
+  return bd <= (w.length >= 7 ? 2 : 1) ? best : null;
+}
+
 function probe(line) { return parseQuery(`zz zz ${line}`); }
 
 export function applyAnswer(q, field, text) {
   const t = text.trim().toLowerCase().replaceAll("ё", "е");
   if (field === "damaged") {
+    const w = t.replace(/[!.,?)🙂😀👍👎\s]+$/u, "").trim();
+    if (["не", "неа", "нит", "не-а", "нафиг", "никаких"].includes(w)) { q.include_damaged = false; return null; }
     if (["-", "—", "любые", "все", "всё", "не важно", "неважно", "пропустить"].includes(t)) { q.include_damaged = true; return null; }
-    if (/(^|\s)(нет|без|не надо|не показ|убери|скрой|только целые|no)(\s|$|[\p{L}])|^н$/u.test(t)) { q.include_damaged = false; return null; }
+    if (/(^|\s)(нет|без|не надо|не нужн|не показ|убери|скрой|только целые|целые|no)(\s|$|[\p{L}!.,])|^н$/u.test(t)) { q.include_damaged = false; return null; }
     if (/(^|\s)(да|показ|покажи|можно|ок|ага|yes)|^д$/u.test(t)) { q.include_damaged = true; return null; }
     return "Не понял 🙃 Ответь <b>да</b> или <b>нет</b>";
   }
@@ -54,13 +78,17 @@ export function applyAnswer(q, field, text) {
       if (p.price_to && p.price_to < 10000) p.price_to *= 1000;
       q.price_from = p.price_from; q.price_to = p.price_to;
     } else if (field === "mileage") {
-      const p = probe(t.includes("пробег") ? t : `пробег ${t.startsWith("до") ? t : "до " + t}`);
+      const p = probe(t.includes("пробег") ? t : /^(до|не|макс|меньше)/.test(t) ? `пробег ${t}` : `пробег до ${t}`);
       if (p.mileage_to == null) return "Не понял пробег 🙃\n<i>например: 120 тыс</i>";
       if (p.mileage_to < 1000) p.mileage_to *= 1000;
       q.mileage_to = p.mileage_to;
     } else if (field === "region") {
       const p = probe(t);
-      if (p.region === "rossiya" && p.unknown.length) return "Не знаю такой город. Напиши иначе (екб, спб) или «-» для всей России";
+      if (p.region === "rossiya" && p.unknown.length) {
+        const guess = guessRegion(t);
+        if (!guess) return "Не знаю такой город 🙃\n<i>например: челябинск, екб, спб или «-» для всей России</i>";
+        p.region = guess;
+      }
       q.region = p.region;
     }
   } catch (e) {

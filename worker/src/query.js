@@ -145,6 +145,93 @@ function toInt(num, unit) {
 const re = (src) => new RegExp(src);
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// ---------- числа в запросе: год, цена, пробег ----------
+// «50 000», «1.2», «500к», «500 тыс», «1,2 млн». Единица считается, только если после неё нет буквы
+// (иначе «км» читалось как «к» = тысячи и пробег превращался в цену).
+const N_SRC = "(\\d{1,3}(?:[ \\u00a0]\\d{3})+(?![\\d.,])|\\d+(?:[.,]\\d+)?)";
+const U_SRC = "(?:\\s*(млн|миллион[а-я]*|тыс[а-я]*\\.?|т\\.?|к|k|м)(?![a-zа-я]))?";
+const KM_AFTER = /^\s*(?:тыс[а-я]*\.?\s*)?(?:км|километр)/;
+const RUB_AFTER = /^\s*(?:₽|р\b|р\.|руб|рублей)/;
+const isYear = (v, unit, after) => !unit && v >= 1980 && v <= 2049 && !KM_AFTER.test(after) && !RUB_AFTER.test(after);
+
+function numVal(raw, unit) {
+  let v = parseFloat(raw.replace(/[ \u00a0]/g, "").replace(",", "."));
+  const u = (unit || "").replace(".", "");
+  if (/^(млн|миллион|м$)/.test(u)) v *= 1e6;
+  else if (/^(тыс|т$|к$|k$)/.test(u)) v *= 1e3;
+  return Math.round(v);
+}
+const fixPrice = (v) => (v < 10 ? v * 1e6 : v < 10000 ? v * 1000 : v); // «до 1.2» = млн, «до 900» = тыс
+const fixKm = (v) => (v < 1000 ? v * 1000 : v); // «до 120» = тыс км
+
+function parseNumbers(s, q) {
+  const cut = (m) => { s = s.slice(0, m.index) + " ".repeat(m[0].length) + s.slice(m.index + m[0].length); };
+  let m;
+  // диапазон лет: «2015-2018», «с 2015 по 2018», «от 2015 до 2018», «2015 2018»
+  const ranges = [
+    `${NB}(?:с|от)\\s*${Y}${G}\\s*(?:по|до|[-–—])\\s*${Y}${G}${NOT_MONEY}`,
+    `(?<![\\d.,])${Y}${G}\\s*[-–—]\\s*${Y}${G}`,
+    `(?<![\\d.,])${Y}${G}\\s+${Y}${G}(?![\\d.,])`,
+  ];
+  for (const src of ranges) {
+    if ((m = re(src).exec(s))) {
+      const [a, b] = [+m[1], +m[2]].sort((x, y) => x - y);
+      q.year_from = a; q.year_to = b; cut(m); break;
+    }
+  }
+  // диапазон денег: «от 700 тыс до 1.2 млн», «700-900к»
+  m = re(`${NB}(?:от\\s*)?${N_SRC}${U_SRC}\\s*(?:₽|р\\.?|руб[а-я]*\\.?)?\\s*(?:до|[-–—])\\s*${N_SRC}${U_SRC}`).exec(s);
+  if (m && !KM_AFTER.test(s.slice(m.index + m[0].length)) && !isYear(numVal(m[1]), m[2], "")
+      && !/пробег[а-я]*(?:\s*(?:до|не больше|не более))*\s*$/.test(s.slice(0, m.index))) {
+    let a = numVal(m[1], m[2] || (numVal(m[1]) < 1000 ? m[4] : null)), b = numVal(m[3], m[4]);
+    if (/(^|\s)от\s*$/.test(s.slice(0, m.index)) || /от/.test(m[0]) || b > a) {
+      q.price_from = fixPrice(a); q.price_to = fixPrice(b); cut(m);
+    }
+  }
+  // остальные числа по одному, с тем, что стоит рядом
+  const tok = new RegExp(`${N_SRC}${U_SRC}`, "g");
+  const found = [];
+  while ((m = tok.exec(s))) {
+    const before = s.slice(Math.max(0, m.index - 24), m.index);
+    const after = s.slice(m.index + m[0].length, m.index + m[0].length + 14);
+    found.push({ m: { 0: m[0], index: m.index }, v: numVal(m[1], m[2]), unit: m[2] || null, before, after });
+  }
+  const W = "(?:^|[^a-zа-я])";
+  const upper = new RegExp(`${W}(до|не больше|не более|меньше|не дороже|максимум|макс\\.?|по)\\s*$|<\\s*$`);
+  const lower = new RegExp(`${W}(от|с|не меньше|не менее|не дешевле|минимум)\\s*$`);
+  const lowerYear = new RegExp(`${W}(от|с|после|не старше|не раньше|не ранее)\\s*$`);
+  const leftovers = [];
+  for (const t of found) {
+    const b = t.before, a = t.after;
+    const kmCtx = KM_AFTER.test(a) || /пробег[а-я]*(?:\s*(?:до|не больше|не более|меньше|максимум|макс\.?))*\s*$/.test(b);
+    const rubCtx = RUB_AFTER.test(a) || /(бюджет|цена|стоимост[а-я]*|за)\s*(до|не больше|не более|максимум)?\s*$/.test(b);
+    if (kmCtx && !rubCtx) {
+      if (q.mileage_to == null) q.mileage_to = fixKm(t.v);
+      cut(t.m); continue;
+    }
+    if (!rubCtx && isYear(t.v, t.unit, a)) {
+      if (/^\s*(?:гг?\.?|года?)?\s*(?:и|или)?\s*(новее|моложе|свежее|выше|\+)/.test(a) || lowerYear.test(b)) { if (q.year_from == null) q.year_from = t.v; }
+      else if (/^\s*(?:гг?\.?|года?)?\s*(?:и|или)?\s*(старше|ниже)/.test(a) || new RegExp(`${W}(до|по)\\s*$`).test(b)) { if (q.year_to == null) q.year_to = t.v; }
+      else if (q.year_from == null && q.year_to == null) { q.year_from = q.year_to = t.v; }
+      cut(t.m); continue;
+    }
+    if (rubCtx || t.unit || upper.test(b) || lower.test(b)) {
+      const v = fixPrice(t.v);
+      if (lower.test(b) && !upper.test(b)) { if (q.price_from == null) q.price_from = v; }
+      else if (q.price_to == null) q.price_to = v;
+      cut(t.m); continue;
+    }
+    leftovers.push(t);
+  }
+  // голые числа: большое — цена, поменьше — пробег
+  for (const t of leftovers) {
+    if (t.v >= 100000 && q.price_to == null) { q.price_to = t.v; cut(t.m); }
+    else if (t.v >= 1000 && q.mileage_to == null) { q.mileage_to = t.v; cut(t.m); }
+  }
+  // «тыс км», «км», «руб», «пробег», «бюджет» без чисел больше не нужны
+  return s.replace(/(?<![a-zа-я])(пробег[а-я]*|бюджет[а-я]*|цена|стоимост[а-я]*|км|километр[а-я]*|руб[а-я]*|р\.?|₽|тыс[а-я]*|не больше|не более|не дороже|не меньше|не старше|максимум|минимум|и новее|и старше|новее|старше|свежее|после|года?|гг?\.?)(?![a-zа-я])/g, " ");
+}
+
 export function emptyQuery() {
   return { brand: "", model: "", year_from: null, year_to: null, price_from: null, price_to: null,
     mileage_to: null, region: "rossiya", include_damaged: true, unknown: [] };
@@ -159,32 +246,7 @@ export function parseQuery(text) {
   const noDmg = re(`${NB}без (?:битых|бит|дтп)${NA}|${NB}не ?битые${NA}|${NB}только целые${NA}`);
   if ((m = noDmg.exec(s))) { q.include_damaged = false; cut(m); }
 
-  if ((m = re(`пробег(?:ом)? до ${NUM}\\s*(?:км)?`).exec(s))) { q.mileage_to = toInt(m[1], m[2]); cut(m); }
-
-  const ranges = [
-    `${NB}(?:с|от)\\s*${Y}${G}\\s*(?:по|до|[-–—])\\s*${Y}${G}${NOT_MONEY}`,
-    `(?<![\\d.,])${Y}${G}\\s*[-–—]\\s*${Y}${G}`,
-    `(?<![\\d.,])${Y}${G}\\s+${Y}${G}(?![\\d.,])`,
-  ];
-  for (const src of ranges) {
-    if ((m = re(src).exec(s))) {
-      const [a, b] = [+m[1], +m[2]].sort((x, y) => x - y);
-      q.year_from = a; q.year_to = b; cut(m); break;
-    }
-  }
-  if (q.year_from === null) {
-    if ((m = re(`${NB}(?:с|от)\\s*${Y}${G}${NOT_MONEY}`).exec(s))) { q.year_from = +m[1]; cut(m); }
-    if ((m = re(`${NB}(?:по|до)\\s*${Y}${G}${NOT_MONEY}(?!\\d)`).exec(s))) { q.year_to = +m[1]; cut(m); }
-    if (q.year_from === null && q.year_to === null && (m = re(`(?<![\\d.,])${Y}${G}(?![\\d.,])`).exec(s))) {
-      q.year_from = q.year_to = +m[1]; cut(m);
-    }
-  }
-
-  if ((m = re(`от ${NUM}\\s*(?:р|руб|₽)?\\s*до ${NUM}`).exec(s))) {
-    q.price_from = toInt(m[1], m[2]); q.price_to = toInt(m[3], m[4]); cut(m);
-  } else if ((m = re(`до ${NUM}\\s*(?:р|руб|₽)?`).exec(s))) {
-    q.price_to = toInt(m[1], m[2]); cut(m);
-  }
+  s = parseNumbers(s, q);
 
   const aliases = Object.keys(REGION_ALIASES).sort((a, b) => b.length - a.length);
   for (const alias of aliases) {

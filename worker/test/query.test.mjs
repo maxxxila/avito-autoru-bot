@@ -53,3 +53,44 @@ test("Mercedes: только марка, классы, адреса сайтов
   assert.equal(start("прадо").q.brand, "toyota");
   assert.match(searchLinks(start("бмв 5 серия").q).autoru, /bmw\/5er\//);
 });
+
+test("числа с пробелами и «км» не путаются с ценой", () => {
+  const cases = [
+    ["солярис до 50000 км до 500 тысяч челябинск без битых", { price_to: 500000, mileage_to: 50000, region: "chelyabinsk", include_damaged: false }],
+    ["солярис пробег до 50 000 до 500 тыс 2015-2018 челябинск", { year_from: 2015, year_to: 2018, price_to: 500000, mileage_to: 50000, price_from: null }],
+    ["Солярис, 2015, до 500 тысяч, до 50 000 км, Челябинск", { year_from: 2015, price_to: 500000, mileage_to: 50000 }],
+    ["солярис 2015 и новее 500к 50000 км", { year_from: 2015, year_to: null, price_to: 500000, mileage_to: 50000 }],
+    ["рио 700-900к", { price_from: 700000, price_to: 900000 }],
+    ["веста не старше 2018 до 900", { year_from: 2018, year_to: null, price_to: 900000 }],
+  ];
+  for (const [t, exp] of cases) {
+    const q = parseQuery(t);
+    for (const [k, v] of Object.entries(exp)) assert.equal(q[k], v, `${k} in «${t}»`);
+    assert.deepEqual(q.unknown, [], `лишние слова в «${t}»`);
+  }
+});
+
+test("ответы в диалоге и опечатки в городе", async () => {
+  const { applyAnswer } = await import("../src/dialog.js");
+  const ask = (f, a) => { const q = parseQuery("солярис"); const e = applyAnswer(q, f, a); assert.equal(e, null, `${f} «${a}»`); return q; };
+  assert.equal(ask("mileage", "до 50 000").mileage_to, 50000);
+  assert.equal(ask("mileage", "не больше 50000").mileage_to, 50000);
+  assert.equal(ask("price", "до 500 тысяч").price_to, 500000);
+  assert.equal(ask("year", "2015 и новее").year_from, 2015);
+  assert.equal(ask("year", "2015 и новее").year_to, null);
+  assert.equal(ask("region", "Челябинск").region, "chelyabinsk");
+  assert.equal(ask("region", "челябинк").region, "chelyabinsk");
+  assert.equal(ask("region", "Chelyabinsk").region, "chelyabinsk");
+  assert.equal(ask("damaged", "нет!").include_damaged, false);
+  assert.equal(ask("damaged", "не показывать").include_damaged, false);
+});
+
+test("если в объявлении не прочитался пробег или год, оно не проходит фильтр", async () => {
+  const { rejectReason } = await import("../src/links.js");
+  const q = { ...parseQuery("солярис 2015-2018 до 500 тыс пробег до 50 000"), include_damaged: false };
+  assert.equal(rejectReason({ title: "Hyundai Solaris", year: 2016, price: 450000, mileage: null }, q), "nokm");
+  assert.equal(rejectReason({ title: "Hyundai Solaris", year: null, price: 450000, mileage: 40000 }, q), "noyear");
+  assert.equal(rejectReason({ title: "Hyundai Solaris", year: 2016, price: 450000, mileage: 130000 }, q), "mileage");
+  assert.equal(rejectReason({ title: "Hyundai Solaris", year: 2016, price: 450000, mileage: 40000, damaged: true }, q), "damaged");
+  assert.equal(rejectReason({ title: "Hyundai Solaris", year: 2016, price: 450000, mileage: 40000 }, q), null);
+});

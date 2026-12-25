@@ -93,11 +93,15 @@ export function otherModel(item, q) {
 export function rejectReason(item, q) {
   if (otherCity(item, q)) return "city";
   if (otherModel(item, q)) return "model";
-  if (q.year_from && item.year && item.year < q.year_from) return "year";
-  if (q.year_to && item.year && item.year > q.year_to) return "year";
-  if (q.price_to && item.price && item.price > q.price_to) return "price";
-  if (q.price_from && item.price && item.price < q.price_from) return "price";
-  if (q.mileage_to && item.mileage && item.mileage > q.mileage_to) return "mileage";
+  // фильтр задан, а в объявлении это не прочиталось: не пропускаем, иначе в подборку лезет всё подряд
+  if ((q.year_from || q.year_to) && !item.year) return "noyear";
+  if (q.year_from && item.year < q.year_from) return "year";
+  if (q.year_to && item.year > q.year_to) return "year";
+  if ((q.price_to || q.price_from) && !item.price) return "noprice";
+  if (q.price_to && item.price > q.price_to) return "price";
+  if (q.price_from && item.price < q.price_from) return "price";
+  if (q.mileage_to && item.mileage == null) return "nokm";
+  if (q.mileage_to && item.mileage > q.mileage_to) return "mileage";
   if (!q.include_damaged && item.damaged) return "damaged";
   return null;
 }

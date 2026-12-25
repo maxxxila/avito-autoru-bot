@@ -68,3 +68,14 @@ test("чужой город из выдачи отсеивается, загол
   assert.equal(keep(ekb, parseQuery("hyundai solaris")), true);
   assert.match(formatItem(1, { ...ekb, discount: 0.63, market_price: 649000, comps: 7 }), /подозрительно дёшево/);
 });
+
+test("старая вкладка с фильтрами прошлого поиска не перебивает новый поиск в боте", () => {
+  const card = (id, year, km, price, extra = "") => ({ html: `<div data-marker="item"><a data-marker="item-title" href="/chelyabinsk/avtomobili/hyundai_solaris_${id}" title="Hyundai Solaris 1.6 AT, ${year}">x</a><meta itemprop="price" content="${price}"><p data-marker="item-specific-params">${extra}${km.toLocaleString("ru")} км, 1.6 AT</p></div>` });
+  const cards = [card(1000001, 2016, 40000, 450000), card(1000002, 2016, 130000, 450000), card(1000003, 2012, 40000, 450000),
+    card(1000004, 2016, 40000, 900000), card(1000005, 2016, 40000, 450000, "Битый, ")];
+  const last = { ...parseQuery("солярис от 2015 до 500 тыс пробег до 50 000 челябинск"), include_damaged: false };
+  const url = "https://www.avito.ru/chelyabinsk/avtomobili/hyundai/solaris?s=104#carscan=1&dmg=1";
+  const r = ingest([], { url, cards }, last);
+  assert.deepEqual(r.kept.map((i) => i.id), ["1000001"]);
+  assert.deepEqual(r.rejected, { mileage: 1, year: 1, price: 1, damaged: 1 });
+});

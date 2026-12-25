@@ -39,7 +39,7 @@ function addHistory(item, text) {
 }
 
 function finish(item, extraText = "") {
-  item.year = item.year || yearFrom(item.title) || yearFrom(item.params);
+  item.year = item.year || yearFrom(item.title) || yearFrom(item.params) || yearFrom(extraText);
   item.mileage = item.mileage ?? mileageFrom(`${item.title} ${item.params}`) ?? mileageFrom(extraText);
   const text = `${item.title}. ${item.params}. ${item.description}`;
   const c = detect(text);

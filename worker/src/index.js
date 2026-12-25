@@ -128,6 +128,14 @@ async function onMessage(env, msg, origin) {
     if (!isAdmin(env, user.id)) return send(env, chatId, "Это команда владельца бота.");
     return adminCommand(env, st, chatId, cmd, text.split(/\s+/)[1]);
   }
+  if (cmd === "/debug") {
+    // что бот прочитал из последних присланных объявлений: помогает понять, почему фильтр не сработал
+    const sess = (await st.getSessions(user.id))[0];
+    if (!sess) return send(env, chatId, "Пока нет присланных страниц. Открой выдачу и нажми «В бота».");
+    const rows = Object.values(sess.listings).slice(-5).map((i) =>
+      `• ${esc((i.title || "").slice(0, 60))}\n  год ${i.year ?? "?"} · пробег ${i.mileage ?? "?"} · цена ${i.price ?? "?"} · ${i.damaged ? "битая" : "не битая"}\n  <i>${esc((i.params || "").slice(0, 120))}</i>`);
+    return send(env, chatId, `<b>${esc(describe(sess.query))}</b>\nФильтры: ${esc(JSON.stringify({ год: [sess.query.year_from, sess.query.year_to], цена: [sess.query.price_from, sess.query.price_to], пробег: sess.query.mileage_to, битые: sess.query.include_damaged }))}\n\n${rows.join("\n")}`);
+  }
   if (cmd === "/start" || cmd === "/help") {
     await st.setDialog(user.id, null);
     return send(env, chatId, texts.WELCOME);
