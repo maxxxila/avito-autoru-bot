@@ -143,7 +143,7 @@ async function onMessage(env, msg, origin) {
   if (cmd === "/key" || cmd === "/newkey") {
     const key = cmd === "/newkey" ? await st.resetKey(user.id) : await st.ensureKey(user.id);
     return send(env, chatId, "Ключ для расширения:\n"
-      + `<code>${key}</code>\n\nНажми на значок расширения «Тачки ниже рынка» в браузере, вставь ключ и нажми «Сохранить».\n\n`
+      + `<code>${key}</code>\n\nНажми на значок расширения «Тачки ниже рынка» в браузере, вставь ключ и нажми «Сохранить».\nНет расширения? <a href="${texts.STORE_URL}">Установить</a>\n\n`
       + `Ключ личный, никому не отправляй. Новый ключ: /newkey`);
   }
   if (cmd === "/new" || cmd === "/cancel") {
