@@ -12,3 +12,5 @@ export const WELCOME = "🚗 <b>Найду тачку дешевле рынка<
   + "<i>Можно сразу одной строкой: <code>солярис 2017-2020 до 900к москва</code></i>\n\n"
   + `Расширение: <a href="${STORE_URL}">установить</a>\n/key: ключ для расширения\n/new: новый поиск`;
 export const COMMANDS = [["new", "Новый поиск"], ["key", "Ключ для расширения"], ["help", "Как пользоваться"], ["id", "Мой Telegram id"]];
+export const SUPPORT_COMMAND = ["support", "Поддержка"];
+export const supportText = (email) => `💬 <b>Поддержка</b>\n\nЕсли что-то не работает или есть идея, напиши на почту:\n<code>${email}</code>\n\nПриложи скрин и, если можно, ответ бота на /debug.`;

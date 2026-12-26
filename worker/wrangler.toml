@@ -20,3 +20,5 @@ new_sqlite_classes = ["Store"]
 ALLOWED_USER_IDS = ""
 # Telegram id владельца. Если задан, бот закрыт: пускает владельца и тех, кого он добавил командой /allow.
 ADMIN_ID = "700919150"
+# Почта поддержки: кнопка «Поддержка» и /support. Пусто = кнопки нет.
+SUPPORT_EMAIL = ""

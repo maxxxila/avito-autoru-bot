@@ -50,7 +50,7 @@ async function allowed(env, user) {
 const fullName = (u) => [u.first_name, u.last_name].filter(Boolean).join(" ") || (u.username ? `@${u.username}` : String(u.id));
 
 async function denyAccess(env, user, chatId) {
-  await send(env, chatId, `Бот закрыт. Отправь свой id владельцу бота, чтобы он тебя добавил:\n<code>${user.id}</code>`);
+  await send(env, chatId, `Бот закрыт. Отправь свой id владельцу бота, чтобы он тебя добавил:\n<code>${user.id}</code>${env.SUPPORT_EMAIL ? `\n\nВопросы: /support` : ""}`);
   if (env.ADMIN_ID && (await store(env).firstAsk(user.id))) {
     await send(env, env.ADMIN_ID, `Просит доступ: <b>${esc(fullName(user))}</b>${user.username ? ` (@${esc(user.username)})` : ""}\nДобавить: <code>/allow ${user.id}</code>`);
   }
@@ -122,6 +122,7 @@ async function onMessage(env, msg, origin) {
   const st = store(env);
   const cmd = text.startsWith("/") ? text.split(/[\s@]/)[0].toLowerCase() : null;
   if (cmd === "/id") return send(env, chatId, `Твой Telegram id: <code>${user.id}</code>`);
+  if (cmd === "/support") return env.SUPPORT_EMAIL ? send(env, chatId, texts.supportText(env.SUPPORT_EMAIL)) : send(env, chatId, "Поддержка пока не настроена.");
   if (!(await allowed(env, user))) return denyAccess(env, user, chatId);
   await st.touchUser(user.id, chatId, user.username || null, fullName(user));
   if (["/allow", "/deny", "/users"].includes(cmd)) {
@@ -138,7 +139,8 @@ async function onMessage(env, msg, origin) {
   }
   if (cmd === "/start" || cmd === "/help") {
     await st.setDialog(user.id, null);
-    return send(env, chatId, texts.WELCOME);
+    return send(env, chatId, texts.WELCOME, env.SUPPORT_EMAIL
+      ? { reply_markup: { inline_keyboard: [[{ text: "💬 Поддержка", callback_data: "support" }]] } } : {});
   }
   if (cmd === "/key" || cmd === "/newkey") {
     const key = cmd === "/newkey" ? await st.resetKey(user.id) : await st.ensureKey(user.id);
@@ -183,6 +185,7 @@ async function onMessage(env, msg, origin) {
 async function onCallback(env, cb) {
   const user = cb.from; const chatId = cb.message?.chat?.id;
   await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
+  if (cb.data === "support" && chatId && env.SUPPORT_EMAIL) return send(env, chatId, texts.supportText(env.SUPPORT_EMAIL));
   if (!chatId || !(await allowed(env, user))) return;
   const st = store(env);
   const u = await st.getUser(user.id);
@@ -258,7 +261,7 @@ async function setupBot(env, origin) {
     webhook: await tg(env, "setWebhook", { url: `${origin}/tg`, secret_token: secret, allowed_updates: ["message", "callback_query"], drop_pending_updates: false }),
     description: await tg(env, "setMyDescription", { description: texts.DESCRIPTION }),
     short: await tg(env, "setMyShortDescription", { short_description: texts.SHORT_DESCRIPTION }),
-    commands: await tg(env, "setMyCommands", { commands: texts.COMMANDS.map(([command, description]) => ({ command, description })) }),
+    commands: await tg(env, "setMyCommands", { commands: [...texts.COMMANDS, ...(env.SUPPORT_EMAIL ? [texts.SUPPORT_COMMAND] : [])].map(([command, description]) => ({ command, description })) }),
   };
   return { ok: Object.values(results).every((r) => r.ok), results: Object.fromEntries(Object.entries(results).map(([k, v]) => [k, v.ok ? "ok" : v.description || "ошибка"])) };
 }
